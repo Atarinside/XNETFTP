@@ -9,6 +9,8 @@
 /* GEMDOS disk transfer area */
 struct dta { char res[21]; char attr; unsigned short time, date; unsigned long size; char name[14]; };
 #define A_DIR   0x10
+#define A_HIDE  0x06          /* hidden, system */
+#define A_RO    0x01
 #define A_LABEL 0x08
 
 uint32_t fs_drives(void) { return (uint32_t)Drvmap(); }
@@ -19,6 +21,7 @@ static void fill(struct fs_entry *e, const struct dta *d)
   e->size  = d->size;
   e->isdir = (d->attr & A_DIR) != 0;
   if (e->isdir) e->size = 0;
+  e->readonly = (d->attr & A_RO) != 0;
   e->year = (d->date >> 9) + 1980; e->mon = (d->date >> 5) & 15; e->day = d->date & 31;
   if (e->mon < 1 || e->mon > 12) e->mon = 1;
   if (e->day < 1) e->day = 1;
@@ -43,7 +46,7 @@ int fs_dir_next(struct fs_dir *d, struct fs_entry *e)
   long r;
   Fsetdta((void *)t);
   do {
-    r = d->first ? Fsfirst(d->path, A_DIR) : Fsnext();
+    r = d->first ? Fsfirst(d->path, A_DIR | A_HIDE) : Fsnext();
     d->first = 0;
   } while (r == 0 && (t->attr & A_LABEL));
   Fsetdta(old);
@@ -61,7 +64,7 @@ int fs_stat(const char *path, struct fs_entry *e)
   void *old = (void *)Fgetdta();
   long r;
   Fsetdta((void *)t);
-  r = Fsfirst(path, A_DIR | 0x06);          /* hidden and system too */
+  r = Fsfirst(path, A_DIR | A_HIDE);
   Fsetdta(old);
   if (r) return -1;
   fill(e, t);
@@ -92,5 +95,18 @@ int  fs_seek(long h, uint32_t off) { return Fseek((long)off, (short)h, 0) == (lo
 
 int fs_mkdir(const char *path)  { return Dcreate(path) ? -1 : 0; }
 int fs_rmdir(const char *path)  { return Ddelete(path) ? -1 : 0; }
-int fs_delete(const char *path) { return Fdelete(path) ? -1 : 0; }
+
+/* The client asked for it: a read-only file is deleted too, as usual with
+ * FTP servers (GEMDOS refuses until the attribute is cleared). */
+int fs_delete(const char *path)
+{
+  long a, r = Fdelete(path);
+  if (r == 0) return 0;
+  a = Fattrib(path, 0, 0);
+  if (a < 0 || !(a & A_RO)) return (int)r;
+  Fattrib(path, 1, (short)(a & 0x26));
+  r = Fdelete(path);
+  if (r) Fattrib(path, 1, (short)(a & 0x27));
+  return (int)r;
+}
 int fs_rename(const char *from, const char *to) { return Frename(0, from, to) ? -1 : 0; }

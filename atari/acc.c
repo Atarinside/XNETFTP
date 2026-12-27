@@ -4,9 +4,10 @@
  *
  * Copyright (c) 2026 Haltero / Abstract.  MIT licence, see LICENSE.
  *
- * The network is served on AES timer events: it works while the desktop
- * or a GEM program waits for events, and sleeps while a game or a TOS
- * program owns the machine.  All memory is static.
+ * The network is served on AES timer events.  When a program is started,
+ * the connections are closed and the card is stopped, so that a game has
+ * the machine for itself; the network starts again back on the desktop.
+ * All memory is static.
  */
 #include <stdio.h>
 #include <string.h>
@@ -29,6 +30,9 @@
 #define SLICE_MS    40       /* longest time given to the network       */
 #define LINGER_MS   10       /* wait that long for the next frame       */
 #define BUSY_MS     100      /* look again at once for that long        */
+#define RESUME_MS   1000     /* back on the desktop: wait, then restart */
+#define SETTLE      25       /* events before the desktop is in place   */
+#define WATCH_MS    250      /* while paused, look at who is running    */
 #define SHOW_MS     500      /* refresh the figures that often          */
 
 long _stksize = 16384;
@@ -37,12 +41,12 @@ enum { ERR_NONE, ERR_CARD, ERR_MINT, ERR_STIK };
 
 /* ---- texts ---------------------------------------------------------- */
 enum {
-  S_TITLE, S_NET, S_ON, S_OFF, S_IP_NONE, S_IP_WAIT, S_IP, S_STATIC, S_LOGIN,
+  S_TITLE, S_NET, S_ON, S_OFF, S_PAUSED, S_IP_NONE, S_IP_WAIT, S_IP, S_STATIC, S_LOGIN,
   S_FREE, S_ACCOUNT, S_CLIENTS, S_ERR_CARD, S_ERR_MINT, S_ERR_STIK,
   S_BTN_ON, S_BTN_OFF, S_BTN_MODE, S_NOWIN, S_LIC_TITLE, S_SAVE, S_COUNT
 };
 static const char *const texts[S_COUNT] = {
-  "  XNETFTP (network) ", "Network: %s", "ON", "OFF", "IP     : -",
+  "  XNETFTP (network) ", "Network: %s", "ON", "OFF", "OFF while a program runs", "IP     : -",
   "IP     : waiting for DHCP...", "IP     : %u.%u.%u.%u (%s)", "static",
   "FTP    : port %u, %s", "free access", "account ", "Clients: %d",
   "Error: NetUSBee not found", "Error: not under MiNT", "Error: STiK/STinG is loaded",
@@ -72,6 +76,10 @@ static short win = -1, wx = -1, wy = -1;
 static struct settings cfg;
 static char inf_path[] = "C:\\XNETFTP.INF";
 static int active, last_err;
+static int paused;                        /* on, but a program is running */
+static uint32_t quiet_since;              /* paused: when the desktop was back */
+static BASEPAGE *home;                    /* who ran when it was activated */
+static int settling;                      /* at boot: the desktop is coming up */
 static long cpu_type;
 static struct ftpd_status fs_now;
 static uint32_t rate, rate_bytes, rate_ms; /* KB/s of the running transfer */
@@ -91,7 +99,6 @@ static int cookie(long id, long *val)
 static long read_system(void)
 {
   long v;
-  inf_path[0] = (char)('A' + *(volatile short *)0x446);     /* boot drive */
   if (cookie(0x5f435055L, &v)) cpu_type = v;                /* _CPU */
   return crit_install();
 }
@@ -121,6 +128,9 @@ static long run_super(long (*fn)(void))
   SuperToUser((void *)ssp);
   return r;
 }
+
+/* the process in front: the desktop, or the program it started */
+static long foreground(void) { return (long)*run_ptr(); }
 
 static long net_start(void)
 {
@@ -173,7 +183,7 @@ static void build_rows(void)
   int i;
   char acc[40];
   for (i = 0; i < ROWS; i++) memset(rows[i], 0, sizeof(rows[i]));
-  sprintf(rows[0], T(S_NET), active ? T(S_ON) : T(S_OFF));
+  sprintf(rows[0], T(S_NET), active ? T(S_ON) : paused ? T(S_PAUSED) : T(S_OFF));
   if (!active) {
     strcpy(rows[1], T(S_IP_NONE));
     if (last_err == ERR_CARD) strcpy(rows[3], T(S_ERR_CARD));
@@ -473,7 +483,34 @@ static void set_active(int on)
   last_err = ERR_NONE;
   memset(&fs_now, 0, sizeof(fs_now));
   run_super(net_stop);
-  if (on) last_err = (int)run_super(net_start);
+  paused = 0;
+  if (on) {
+    last_err = (int)run_super(net_start);
+    home = (BASEPAGE *)Supexec(foreground);
+  }
+}
+
+/* a program starts: close the connections, stop the card */
+static void pause_net(void)
+{
+  if (active) { run_super(net_stop); paused = !active; }
+  if (paused) quiet_since = (uint32_t)Supexec(read_clock);
+}
+
+/* Called after each event.  A program that uses the AES lets us run: we
+ * see that it is not the desktop.  Any other program is announced by the
+ * AC_CLOSE message, sent before it is loaded, and we sleep until it ends. */
+static void watch_programs(void)
+{
+  BASEPAGE *front;
+  if (!active && !paused) return;
+  front = (BASEPAGE *)Supexec(foreground);
+  if (settling) { settling--; home = front; }
+  if (front != home) pause_net();
+  else if (paused && (uint32_t)Supexec(read_clock) - quiet_since >= RESUME_MS) {
+    paused = 0;
+    last_err = (int)run_super(net_start);
+  }
 }
 
 static void handle_click(short mx, short my)
@@ -489,6 +526,7 @@ static void handle_click(short mx, short my)
   /* act once, when the button is released */
   evnt_multi(MU_BUTTON, 1, 1, 0, 0, b, &d[0], &d[1], &d[2], &d[3], &d[4], &d[5]);
   if (col >= BTN1_C0 && col <= BTN1_C1) {
+    settling = 0;
     set_active(!active);
     cfg.on = active;
     save();
@@ -506,7 +544,9 @@ static void message(short *buf)
   if (buf[0] == AC_OPEN) {
     if (buf[4] == menu_id) open_window();
   } else if (buf[0] == AC_CLOSE) {          /* the AES removed our windows */
-    if (buf[3] == menu_id) { close_window(1); close_lic_window(1); }
+    close_window(1); close_lic_window(1);
+    settling = 0;
+    pause_net();
   } else if (lic_win >= 0 && buf[3] == lic_win) {
     lic_message(buf);
   } else if (win >= 0 && buf[3] == win) {
@@ -528,23 +568,24 @@ int main(void)
   int down = 0;
   long moving = 0;
 
+  inf_path[0] = (char)('A' + Dgetdrv());  /* the drive the AES loads us from */
   Supexec(read_system);
   ap_id = appl_init();
   phys_h = graf_handle(&char_w, &char_h, &d1, &d2);
   menu_id = menu_register(ap_id, T(S_TITLE));
 
   if (config_load(&cfg, inf_path)) config_save(&cfg, inf_path);
-  if (cfg.on) set_active(1);
+  if (cfg.on) { set_active(1); settling = SETTLE; }
 
   for (;;) {
     short flags = MU_MESAG;
     top = -1;
-    if (active) flags |= MU_TIMER;
+    if (active || paused) flags |= MU_TIMER;
     if (win >= 0) {
       wind_get(0, WF_TOP, &top, &d1, &d2, &d3);
       if (top == win) flags |= MU_BUTTON;
     }
-    ev = evnt_multi(flags, 1, 1, 1, moving ? 0 : TICK_IDLE, buf, &mx, &my, &mb, &ks, &kr, &nc);
+    ev = evnt_multi(flags, 1, 1, 1, moving ? 0 : active ? TICK_IDLE : WATCH_MS, buf, &mx, &my, &mb, &ks, &kr, &nc);
     if (ev & MU_MESAG) message(buf);
     if (ev & MU_BUTTON) {
       if (wind_find(mx, my) == win) handle_click(mx, my);
@@ -555,6 +596,7 @@ int main(void)
       if ((mb & 1) && !down && wind_find(mx, my) == win) handle_click(mx, my);
       down = mb & 1;
     }
+    watch_programs();
     if (active) moving = run_super(net_step); else moving = 0;
     refresh(0);
   }

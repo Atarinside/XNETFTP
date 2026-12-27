@@ -36,6 +36,7 @@ struct session {
   int      logged, user_ok;
   char     cwd[PATH_MAX_V];
   char     rnfr[PATH_MAX_V];
+  char     open_path[PATH_MAX_V]; /* file of the running transfer        */
   uint32_t rest;
   struct tcp_listener *pasv;
   tcp_conn *data;
@@ -217,7 +218,7 @@ static int list_line(struct session *s, const struct fs_entry *e, char *out, siz
   }
   dos_date(date, sizeof(date), e, 0);
   return snprintf(out, n, "%s 1 atari atari %10lu %s %s\r\n",
-                  e->isdir ? "drwxr-xr-x" : "-rw-r--r--", (unsigned long)e->size, date, e->name);
+                  e->isdir ? "drwxr-xr-x" : e->readonly ? "-r--r--r--" : "-rw-r--r--", (unsigned long)e->size, date, e->name);
 }
 
 /* next entry of the running listing; 0 at the end */
@@ -452,6 +453,8 @@ static void cmd_list(struct session *s, int type, const char *arg)
   begin(s, type, type == X_MLSD ? "MLSD" : "LIST");
 }
 
+static int in_use(const char *n);
+
 static void cmd_retr(struct session *s, const char *arg)
 {
   char v[PATH_MAX_V], n[PATH_MAX_V], what[48];
@@ -461,6 +464,7 @@ static void cmd_retr(struct session *s, const char *arg)
     reply(s, "550 No such file."); s->rest = 0; return;
   }
   s->fh = fs_open_read(n);
+  strcpy(s->open_path, n);
   if (s->fh < 0) { reply(s, "550 Cannot open the file."); s->rest = 0; return; }
   if (s->rest) {
     if (s->rest > e.size || fs_seek(s->fh, s->rest)) {
@@ -482,9 +486,16 @@ static void cmd_stor(struct session *s, const char *arg, int append)
   if (path_resolve(s->cwd, arg, v) < 0 || to_native(v, n) != 0 || n[3] == 0) {
     reply(s, "553 Bad file name."); s->rest = 0; return;
   }
+  if (in_use(n)) { reply(s, "450 This file is being transferred."); s->rest = 0; return; }
   s->fh = fs_open_write(n, append, s->rest);
+  strcpy(s->open_path, n);
   s->rest = 0;
-  if (s->fh < 0) { reply(s, "553 Cannot create the file."); return; }
+  if (s->fh < 0) {
+    struct fs_entry e;
+    if (fs_stat(n, &e) == 0 && e.readonly) reply(s, "553 The file is read-only: delete it first.");
+    else reply(s, "553 Cannot create the file.");
+    return;
+  }
   base = strrchr(v, '/');
   snprintf(what, sizeof(what), "STOR %s", base ? base + 1 : v);
   begin(s, X_STOR, what);
@@ -506,6 +517,19 @@ static void cmd_mlst(struct session *s, const char *arg)
   reply(s, "250 End.");
 }
 
+/* being sent or received by one of the sessions? */
+static int in_use(const char *n)
+{
+  int i;
+  for (i = 0; i < FTP_SESSIONS; i++) {
+    const char *a = sess[i].open_path, *b = n;
+    if (!sess[i].used || sess[i].fh < 0) continue;
+    while (*a && upcase(*a) == upcase(*b)) { a++; b++; }
+    if (!*a && !*b) return 1;
+  }
+  return 0;
+}
+
 static void cmd_file_op(struct session *s, const char *cmd, const char *arg)
 {
   char v[PATH_MAX_V], n[PATH_MAX_V];
@@ -514,7 +538,13 @@ static void cmd_file_op(struct session *s, const char *cmd, const char *arg)
     reply(s, "550 Not allowed here."); return;
   }
   if (!strcmp(cmd, "DELE")) {
-    if (fs_delete(n)) reply(s, "550 Cannot delete."); else reply(s, "250 Deleted.");
+    int r;
+    if (in_use(n)) { reply(s, "450 This file is being transferred."); return; }
+    r = fs_delete(n);
+    if (r == 0) reply(s, "250 Deleted.");
+    else if (r == -33) reply(s, "550 No such file.");
+    else if (r == -13) reply(s, "550 The disk is write protected.");
+    else reply(s, "550 Cannot delete (TOS error %d).", r);
   } else if (!strcmp(cmd, "MKD") || !strcmp(cmd, "XMKD")) {
     if (fs_mkdir(n)) reply(s, "550 Cannot create the folder.");
     else reply(s, "257 \"%s\" created.", v);
@@ -522,6 +552,7 @@ static void cmd_file_op(struct session *s, const char *cmd, const char *arg)
     if (fs_rmdir(n)) reply(s, "550 Cannot remove the folder (not empty?)."); else reply(s, "250 Removed.");
   } else if (!strcmp(cmd, "RNFR")) {
     if (fs_stat(n, &e)) { reply(s, "550 No such file."); return; }
+    if (in_use(n)) { reply(s, "450 This file is being transferred."); return; }
     strcpy(s->rnfr, n);
     reply(s, "350 Ready for RNTO.");
   } else if (!strcmp(cmd, "RNTO")) {

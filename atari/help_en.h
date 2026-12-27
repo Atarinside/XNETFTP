@@ -43,14 +43,19 @@ static const char *const help_en[] = {
   "    MAC=           Ethernet address, if the card has none",
   "",
   "GOOD TO KNOW",
-  "  - The network pauses while a game or a TOS program owns the machine.",
-  "    Let the transfers finish before starting one.",
+  "  - The network stops by itself when you start a program, and starts",
+  "    again back on the desktop. Running transfers are cut: let them",
+  "    finish first.",
+  "  - To use it inside a GEM program, open this accessory there and",
+  "    click [ Activate ].",
   "  - The password travels in clear text, as always with FTP. Keep it",
   "    inside your home network: do not open the port to the Internet.",
+  "  - Deleting a read-only file with the FTP client works: it is not",
+  "    protected from deletion. It is protected from being overwritten.",
   "  - 4 connections at most. In FileZilla, limiting the simultaneous",
   "    transfers to 1 gives the best speed.",
   "  - Not compatible with STiK / STinG, nor with MiNT.",
   "",
   "",
 };
-#define HELP_EN_LINES 49
+#define HELP_EN_LINES 54

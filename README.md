@@ -19,6 +19,10 @@ usable**.
 3. FileZilla: host = the address shown in the window, port 21, encryption
    *Only use plain FTP (insecure)*, one simultaneous transfer.
 
+When you start a program, a game for example, the connections are closed and the
+card is stopped; the network starts again back on the desktop. (With EmuTOS it may
+start again inside a GEM program.)
+
 Drives appear as folders (`/C`, `/D`…). The user guide is built in: **[?]**.
 
 ## Settings

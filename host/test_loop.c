@@ -167,6 +167,15 @@ static long run(void)
   check(cmd("MKD SUB") == 257 && receive("MLSD", rx_list) && strstr(list, "type=file;size=300007;") &&
         strstr(list, "type=dir;") && strstr(list, " SUB\r\n"), "MLSD"); out(list);
   check(receive("LIST", rx_list) && strstr(list, "300007") && strstr(list, "drwx"), "LIST"); out(list);
+  check(store("STOR DEL.TXT", 100) && cmd("DELE DEL.TXT") == 250, "DELE");
+#ifdef __atarist__
+  store("STOR RO.TXT", 100); Fattrib("C:\\XTST\\RO.TXT", 1, 1);
+#else
+  store("STOR RO.TXT", 100);
+#endif
+  check(cmd("DELE RO.TXT") == 250 && cmd("SIZE RO.TXT") == 550, "DELE of a read-only file");
+  check(pasv(NULL) && cmd("RETR BIG.DAT") == 150 && cmd("DELE BIG.DAT") == 450, "file in use kept");
+  cmd("ABOR");
   check(cmd("RNFR BIG.DAT") == 350 && cmd("RNTO SUB/MOVED.DAT") == 250, "rename + move");
   check(cmd("RMD SUB") == 550, "RMD of a folder in use refused");
   check(cmd("DELE SUB/MOVED.DAT") == 250 && cmd("RMD SUB") == 250, "DELE + RMD");

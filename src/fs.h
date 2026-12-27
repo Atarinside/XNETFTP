@@ -15,6 +15,7 @@ struct fs_entry {
   char     name[64];
   uint32_t size;
   int      isdir;
+  int      readonly;
   int      year, mon, day, hour, min, sec;
 };
 
@@ -40,7 +41,7 @@ int  fs_seek(long h, uint32_t off);
 
 int  fs_mkdir(const char *path);
 int  fs_rmdir(const char *path);
-int  fs_delete(const char *path);
+int  fs_delete(const char *path);               /* or the GEMDOS error */
 int  fs_rename(const char *from, const char *to);
 
 #endif

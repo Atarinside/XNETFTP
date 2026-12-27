@@ -47,6 +47,7 @@ static void fill(struct fs_entry *e, const char *name, const struct stat *st)
   snprintf(e->name, sizeof(e->name), "%s", name);
   e->size = (uint32_t)st->st_size;
   e->isdir = S_ISDIR(st->st_mode);
+  e->readonly = !(st->st_mode & 0200);
   e->year = t->tm_year + 1900; e->mon = t->tm_mon + 1; e->day = t->tm_mday;
   e->hour = t->tm_hour; e->min = t->tm_min; e->sec = t->tm_sec;
 }
