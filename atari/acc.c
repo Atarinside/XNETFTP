@@ -237,6 +237,7 @@ static void draw_status(const short *wk, const short *clip)
   r[0] = wk[0]; r[2] = wk[0] + wk[2] - 1;
   r[1] = first_row ? wk[1] + 2 + first_row * char_h : wk[1];
   r[3] = last_row < ROWS - 1 ? wk[1] + 2 + (last_row + 1) * char_h - 1 : wk[1] + wk[3] - 1;
+  if (last_row == BTN_ROW - 1) r[3]--;      /* keep the top line of the buttons */
   vr_recfl(vh, r);
   vswr_mode(vh, 2); vst_color(vh, 1); vst_alignment(vh, 0, 5);
   for (row = first_row; row <= last_row; row++)

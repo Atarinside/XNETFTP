@@ -9,10 +9,10 @@ usable**.
 
 ![XNETFTP window](docs/xnetftp_window.png)
 
-> **Status: first version, not yet tested with a real card.** The FTP server
-> and the TCP/IP code are tested on a PC and on an emulated Falcon and ST; the
-> RTL8019 driver only against a software model of the chip. Try it with files
-> you have a copy of.
+> **Status: first version, running on a real Falcon 030** (68882, 14 MB, TOS
+> 4.04, CompactFlash with HDDriver 12, NetUSBee): DHCP, FileZilla login and
+> browsing the drives. The transfers were tested on a PC (including with lost
+> packets) and on an emulated Falcon and ST. Not tried yet on a real ST or TT.
 
 ## Install
 1. Copy `bin/XNETFTP.ACC` to the root of the boot drive (`C:\`) and reboot.
@@ -60,7 +60,8 @@ with libcmini (LGPL). Written with the help of an AI assistant (Claude).
 ## Français
 `XNETFTP.ACC` est un accessoire : un serveur FTP pour la carte NetUSBee, à
 utiliser avec FileZilla pendant que le bureau GEM reste disponible.
-**Première version, pas encore essayée avec une vraie carte.**
+Première version, essayée avec FileZilla sur un vrai Falcon 030 (TOS 4.04,
+NetUSBee).
 Copier `bin/XNETFTP.ACC` en `C:\`, retirer `UIP.ACC` ou STinG, redémarrer, puis
 menu *Bureau* → **XNETFTP (réseau)** → **[ Activer ]**. Le mode d'emploi complet
 est dans l'accessoire, bouton **[?]**.
