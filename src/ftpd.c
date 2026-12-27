@@ -869,6 +869,12 @@ void ftpd_stop(void)
   ctrl_listener = NULL;
 }
 
+void ftpd_account(const struct ftpd_config *c)
+{
+  strcpy(cfg.user, c->user);
+  strcpy(cfg.pass, c->pass);
+}
+
 void ftpd_poll(void)
 {
   int i;

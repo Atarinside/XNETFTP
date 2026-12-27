@@ -14,14 +14,17 @@ BUTTONS
   [ Activate ] / [ Deactivate ]  switches the network on or off
   [DHCP/Static]                  address from the router, or static
   [?]                            this window
+  Username, Password             click on the field and type.
+    Tab: other field   Backspace: erase   Esc: empty   Return: save
+    Without a username, anyone can log in.
   [X] Keep network on in programs    see GOOD TO KNOW
   If the network is on, it starts again at the next boot.
 
 FILEZILLA (on the PC)
   Host: the IP address shown in the window
   Port: 21
-  User and password: those of XNETFTP.INF; if USER is empty, any name
-  is accepted.
+  User and password: those of the window; if Username is empty, any
+  name is accepted.
   In the Site Manager, choose the encryption "Only use plain FTP
   (insecure)". Keep the passive mode (the default).
   The Atari appears as one folder per drive: /C, /D...

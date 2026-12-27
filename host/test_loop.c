@@ -156,6 +156,10 @@ static long run(void)
   check(waitrep() == 220, "connect");
   check(cmd("USER greg") == 331 && cmd("PASS no") == 530, "wrong password refused");
   check(cmd("USER greg") == 331 && cmd("PASS falcon") == 230, "login");
+  strcpy(fc.pass, "other"); ftpd_account(&fc);
+  check(cmd("USER greg") == 331 && cmd("PASS falcon") == 530 && cmd("USER greg") == 331 && cmd("PASS other") == 230, "password changed");
+  fc.user[0] = 0; ftpd_account(&fc);
+  check(cmd("USER anyone") == 230, "free access");
   check(cmd("") == 500, "empty line answered");
   check(cmd("CWD /C") == 250, "CWD /C");
   check(cmd("MKD XTST") == 257 && cmd("CWD XTST") == 250, "MKD + CWD");

@@ -34,7 +34,8 @@ Drives appear as folders (`/C`, `/D`…). The user guide is built in: **[?]**.
 ## Settings
 `C:\XNETFTP.INF`, a text file created at the first start: `ON`, `KEEP`, `DHCP`, `IP`,
 `MASK`, `GATEWAY`, `NAME`, `USER`, `PASS`, `PORT`, `FLOPPIES`, `MAC`. With an
-empty `USER`, anyone on the network can log in. FTP sends the password in clear
+empty `USER`, anyone on the network can log in; the username and the password can
+also be typed in the window. FTP sends the password in clear
 text: keep it inside your home network.
 
 ## What is inside

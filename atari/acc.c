@@ -25,9 +25,12 @@
 
 #define WIN_KIND  (NAME|CLOSER|MOVER)
 #define COLS 36
-#define ROWS 8
-#define OPT_ROW 6
-#define BTN_ROW 7
+#define ROWS 10
+#define USER_ROW 3
+#define PASS_ROW 4
+#define INFO_ROW 5
+#define OPT_ROW 8
+#define BTN_ROW 9
 
 #define TICK_IDLE   20       /* ms between two looks at the card        */
 #define SLICE_MS    40       /* longest time given to the network       */
@@ -45,13 +48,13 @@ enum { ERR_NONE, ERR_CARD, ERR_MINT, ERR_STIK };
 /* ---- texts ---------------------------------------------------------- */
 enum {
   S_TITLE, S_NET, S_ON, S_OFF, S_PAUSED, S_IP_NONE, S_IP_WAIT, S_IP, S_STATIC, S_LOGIN,
-  S_FREE, S_ACCOUNT, S_CLIENTS, S_ERR_CARD, S_ERR_MINT, S_ERR_STIK,
+  S_FREE, S_ACCOUNT, S_USER, S_PASS, S_CLIENTS, S_ERR_CARD, S_ERR_MINT, S_ERR_STIK,
   S_BTN_ON, S_BTN_OFF, S_BTN_MODE, S_KEEP, S_NOWIN, S_LIC_TITLE, S_SAVE, S_COUNT
 };
 static const char *const texts[S_COUNT] = {
   "  XNETFTP (network) ", "Network: %s", "ON", "OFF", "OFF while a program runs", "IP     : -",
   "IP     : waiting for DHCP...", "IP     : %u.%u.%u.%u (%s)", "static",
-  "FTP    : port %u, %s", "free access", "account ", "Clients: %d",
+  "FTP    : port %u, %s", "free access", "login required", "Username: ", "Password: ", "Clients: %d",
   "Error: NetUSBee not found", "Error: not under MiNT", "Error: STiK/STinG is loaded",
   "  Activate  ", " Deactivate ", "[DHCP/Static]", "[%c] Keep network on in programs",
   "[3][XNETFTP:|no window available][ OK ]", " XNETFTP - Help / About / Licences ",
@@ -83,6 +86,7 @@ static int paused;                        /* on, but a program is running */
 static uint32_t quiet_since;              /* paused: when the desktop was back */
 static BASEPAGE *home;                    /* who ran when it was activated */
 static BASEPAGE *home_parent;             /* and who had started it */
+static int edit;                          /* the field being typed: its row, or 0 */
 static int settling;                      /* at boot: the desktop is coming up */
 static long cpu_type;
 static struct ftpd_status fs_now;
@@ -188,33 +192,45 @@ static void set_home(BASEPAGE *front)
 }
 
 /* ---- status window -------------------------------------------------- */
+static char *field(int row) { return row == USER_ROW ? cfg.ftp.user : cfg.ftp.pass; }
+#define FIELD_MAX ((int)sizeof(cfg.ftp.user) - 1)     /* the password has the same */
+
+/* "Username: greg|__________" */
+static void field_row(int row, const char *label)
+{
+  char *o = rows[row] + sprintf(rows[row], "%s", label);
+  int i, n = (int)strlen(field(row));
+  for (i = 0; i < n; i++) *o++ = row == PASS_ROW ? '*' : field(row)[i];
+  if (edit == row) *o++ = '|';
+  for (; i < FIELD_MAX; i++) *o++ = '_';
+  *o = 0;
+}
+
 static void build_rows(void)
 {
   int i;
-  char acc[40];
   for (i = 0; i < ROWS; i++) memset(rows[i], 0, sizeof(rows[i]));
   sprintf(rows[0], T(S_NET), active ? T(S_ON) : paused ? T(S_PAUSED) : T(S_OFF));
   if (!active) {
     strcpy(rows[1], T(S_IP_NONE));
-    if (last_err == ERR_CARD) strcpy(rows[3], T(S_ERR_CARD));
-    if (last_err == ERR_MINT) strcpy(rows[3], T(S_ERR_MINT));
-    if (last_err == ERR_STIK) strcpy(rows[3], T(S_ERR_STIK));
+    if (last_err == ERR_CARD) strcpy(rows[INFO_ROW], T(S_ERR_CARD));
+    if (last_err == ERR_MINT) strcpy(rows[INFO_ROW], T(S_ERR_MINT));
+    if (last_err == ERR_STIK) strcpy(rows[INFO_ROW], T(S_ERR_STIK));
   } else {
     if (!net.up) strcpy(rows[1], T(S_IP_WAIT));
     else sprintf(rows[1], T(S_IP), (unsigned)(net.ip >> 24), (unsigned)(net.ip >> 16) & 255,
                  (unsigned)(net.ip >> 8) & 255, (unsigned)net.ip & 255,
                  net.cfg.dhcp ? "DHCP" : T(S_STATIC));
-    sprintf(rows[3], T(S_CLIENTS), fs_now.sessions);
-    strncpy(rows[4], fs_now.what, COLS);
+    sprintf(rows[INFO_ROW], T(S_CLIENTS), fs_now.sessions);
+    strncpy(rows[INFO_ROW + 1], fs_now.what, COLS);
     if (fs_now.what[0]) {
-      sprintf(rows[5], "%lu KB", (unsigned long)((fs_now.bytes + 1023) / 1024));
-      if (fs_now.busy) sprintf(rows[5] + strlen(rows[5]), "  %lu KB/s", (unsigned long)rate);
+      sprintf(rows[INFO_ROW + 2], "%lu KB", (unsigned long)((fs_now.bytes + 1023) / 1024));
+      if (fs_now.busy) sprintf(rows[INFO_ROW + 2] + strlen(rows[INFO_ROW + 2]), "  %lu KB/s", (unsigned long)rate);
     }
   }
-  if (cfg.ftp.user[0]) sprintf(acc, "%s%s", T(S_ACCOUNT), cfg.ftp.user);
-  else strcpy(acc, T(S_FREE));
-  sprintf(rows[2], T(S_LOGIN), (unsigned)cfg.ftp.port, acc);
-  rows[2][COLS] = 0;
+  sprintf(rows[2], T(S_LOGIN), (unsigned)cfg.ftp.port, cfg.ftp.user[0] ? T(S_ACCOUNT) : T(S_FREE));
+  field_row(USER_ROW, T(S_USER));
+  field_row(PASS_ROW, T(S_PASS));
   sprintf(rows[OPT_ROW], T(S_KEEP), cfg.keep ? 'X' : ' ');
   sprintf(rows[BTN_ROW], "[%s] %s [?]", active ? T(S_BTN_OFF) : T(S_BTN_ON), T(S_BTN_MODE));
 }
@@ -527,6 +543,28 @@ static void watch_programs(void)
   }
 }
 
+/* leave the field: the account is used from the next login on */
+static void end_edit(int quiet)
+{
+  if (!edit) return;
+  edit = 0;
+  ftpd_account(&cfg.ftp);
+  if (quiet) config_save(&cfg, inf_path); else save();
+}
+
+static void handle_key(short key)
+{
+  char *f = field(edit);
+  int n = (int)strlen(f), c = key & 0xff, scan = (key >> 8) & 0xff;
+  if (c == 13) end_edit(0);
+  else if (c == 9 || scan == 0x48 || scan == 0x50) edit = edit == USER_ROW ? PASS_ROW : USER_ROW;
+  else if (c == 27) f[0] = 0;                       /* as in GEM dialogs */
+  else if (c == 8 || c == 127) { if (n) f[n - 1] = 0; }
+  /* plain ASCII only: the Atari and the PC write accents differently */
+  else if (c > ' ' && c < 127 && n < FIELD_MAX) { f[n] = (char)c; f[n + 1] = 0; }
+  refresh(1);
+}
+
 static void handle_click(short mx, short my)
 {
   short x, y, w, h, b[8], d[6];
@@ -536,9 +574,12 @@ static void handle_click(short mx, short my)
   if (mx < x || my < y || mx >= x + w || my >= y + h) return;
   col = (mx - x - char_w / 2) / char_w;
   row = (my - y - 2) / char_h;
-  if (row != BTN_ROW && (row != OPT_ROW || col < 0 || col >= (int)strlen(rows[OPT_ROW]))) return;
+  if (row != BTN_ROW && (col < 0 || (row != OPT_ROW && row != USER_ROW && row != PASS_ROW) ||
+                         col >= (int)strlen(rows[row]))) { end_edit(0); refresh(1); return; }
   /* act once, when the button is released */
   evnt_multi(MU_BUTTON, 1, 1, 0, 0, b, &d[0], &d[1], &d[2], &d[3], &d[4], &d[5]);
+  if (row == USER_ROW || row == PASS_ROW) { edit = row; refresh(1); return; }
+  end_edit(0);
   if (row == OPT_ROW) {
     cfg.keep = !cfg.keep;
     save();
@@ -561,6 +602,7 @@ static void message(short *buf)
   if (buf[0] == AC_OPEN) {
     if (buf[4] == menu_id) open_window();
   } else if (buf[0] == AC_CLOSE) {          /* the AES removed our windows */
+    end_edit(1);
     close_window(1); close_lic_window(1);
     settling = 0;
     if (!cfg.keep) pause_net();
@@ -570,7 +612,7 @@ static void message(short *buf)
     switch (buf[0]) {
     case WM_REDRAW: redraw_win(win, buf + 4, draw_status); break;
     case WM_TOPPED: wind_set(win, WF_TOP, 0, 0, 0, 0); break;
-    case WM_CLOSED: close_window(0); break;
+    case WM_CLOSED: end_edit(0); close_window(0); break;
     case WM_MOVED:
       wind_set(win, WF_CURRXYWH, buf[4], buf[5], buf[6], buf[7]);
       wx = buf[4]; wy = buf[5];
@@ -600,10 +642,11 @@ int main(void)
     if (active || paused) flags |= MU_TIMER;
     if (win >= 0) {
       wind_get(0, WF_TOP, &top, &d1, &d2, &d3);
-      if (top == win) flags |= MU_BUTTON;
+      if (top == win) flags |= edit ? MU_BUTTON|MU_KEYBD : MU_BUTTON;
     }
     ev = evnt_multi(flags, 1, 1, 1, moving ? 0 : active ? TICK_IDLE : WATCH_MS, buf, &mx, &my, &mb, &ks, &kr, &nc);
     if (ev & MU_MESAG) message(buf);
+    if ((ev & MU_KEYBD) && edit && win >= 0) handle_key(kr);
     if (ev & MU_BUTTON) {
       if (wind_find(mx, my) == win) handle_click(mx, my);
       down = 1;
