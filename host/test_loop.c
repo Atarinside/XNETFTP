@@ -174,6 +174,10 @@ static long run(void)
   store("STOR RO.TXT", 100);
 #endif
   check(cmd("DELE RO.TXT") == 250 && cmd("SIZE RO.TXT") == 550, "DELE of a read-only file");
+  check(store("STOR A b.v2.txt", 50) && receive("MLSD", rx_list) && (strstr(list, " A_b_v2.txt\r\n") || strstr(list, " A_B_V2.TXT\r\n"))
+        && cmd("DELE A b.v2.txt") == 250 && cmd("SIZE A_b_v2.txt") == 550, "names with spaces and dots");
+  check(cmd("MKD My dir") == 257 && cmd("CWD /C/XTST/My dir") == 250 && store("STOR x y", 9) && cmd("DELE x_y") == 250
+        && cmd("CWD ..") == 250 && cmd("RMD My dir") == 250, "folder with a space");
   check(pasv(NULL) && cmd("RETR BIG.DAT") == 150 && cmd("DELE BIG.DAT") == 450, "file in use kept");
   cmd("ABOR");
   check(cmd("RNFR BIG.DAT") == 350 && cmd("RNTO SUB/MOVED.DAT") == 250, "rename + move");

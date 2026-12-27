@@ -30,6 +30,7 @@ static const char *const help_en[] = {
   "  (insecure)\". Keep the passive mode (the default).",
   "  The Atari appears as one folder per drive: /C, /D...",
   "  File names are limited to 8 + 3 characters.",
+  "  Spaces in a name become _ characters.",
   "",
   "SETTINGS: C:\\XNETFTP.INF",
   "  A text file, created at the first start. Change it with a text",
@@ -58,4 +59,4 @@ static const char *const help_en[] = {
   "",
   "",
 };
-#define HELP_EN_LINES 54
+#define HELP_EN_LINES 55

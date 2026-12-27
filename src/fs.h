@@ -39,6 +39,11 @@ long fs_write(long h, const void *buf, long n);
 void fs_close(long h);
 int  fs_seek(long h, uint32_t off);
 
+/* GEMDOS shows "FATAL FU.PDF" as "FATAL.PDF" (it cuts at the space), a name
+ * that finds nothing.  Turn such a shown name into the real one, in place.
+ * 1 = done, 0 = nothing hidden, -1 = several files are shown with it. */
+int  fs_real_name(char *path, int room);
+
 int  fs_mkdir(const char *path);
 int  fs_rmdir(const char *path);
 int  fs_delete(const char *path);               /* or the GEMDOS error */

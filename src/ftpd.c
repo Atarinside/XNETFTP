@@ -151,6 +151,75 @@ static int to_native(const char *v, char *out)
   return 0;
 }
 
+static int exists(const char *v)
+{
+  char n[PATH_MAX_V];
+  struct fs_entry e;
+  int k = to_native(v, n);
+  return k == 1 || (k == 0 && (n[3] == 0 || fs_stat(n, &e) == 0));
+}
+
+/* Make a name that GEMDOS can find again: "Fatal Fury.pdf" would be stored
+ * as "FATAL FU.PDF" but shown as "FATAL.PDF", which finds nothing.  Spaces
+ * and other forbidden characters become '_', accents are dropped, only the
+ * last dot stays.  In place, never longer. */
+static void safe_name(char *p)
+{
+  static const char latin[] = "AAAAAAACEEEEIIIIDNOOOOOxOUUUUYTsaaaaaaaceeeeiiiidnooooo_ouuuuyty";
+  uint8_t *i = (uint8_t *)p;
+  char *o = p, *dot = strrchr(p, '.');
+  if (dot && !dot[1]) dot = NULL;
+  for (; *i; i++) {
+    int c = *i;
+    if (c == 0xc3 && i[1] >= 0x80 && i[1] < 0xc0) c = latin[*++i - 0x80];   /* UTF-8 */
+    else if (c >= 0x80) { while (i[1] >= 0x80 && i[1] < 0xc0) i++; c = '_'; }
+    else if (c <= ' ' || c == 127 || strchr("\"*+,/:;<=>?[\\]|", c)) c = '_';
+    else if (c == '.' && ((char *)i != dot || o == p)) c = '_';
+    *o++ = (char)c;
+  }
+  *o = 0;
+}
+
+/* v names something that should exist.  If it does not, try the name it got
+ * when it was sent here, then the real name behind what GEMDOS shows.
+ * Returns -1 if several files are shown with this name. */
+static int locate(char *v)
+{
+  char t[PATH_MAX_V], *a, *b;
+  int k;
+  if (exists(v) || !v[1] || v[2] != '/') return 0;
+  memcpy(t, v, 3);
+  t[3] = 0;
+  for (a = v + 3; ; a = b + 1) {
+    char *o = t + strlen(t);
+    b = strchr(a, '/');
+    k = b ? (int)(b - a) : (int)strlen(a);
+    memcpy(o, a, (size_t)k); o[k] = 0;
+    safe_name(o);
+    if (!b) break;
+    strcat(t, "/");
+  }
+  if (exists(t)) { strcpy(v, t); return 0; }
+  if (to_native(v, t) != 0) return 0;
+  k = fs_real_name(t, (int)sizeof(t));
+  if (k == 1) strcpy(strrchr(v, '/') + 1, strrchr(t, '\\') + 1);
+  return k < 0 ? -1 : 0;
+}
+
+/* v names something new */
+static void new_name(char *v)
+{
+  char *b = strrchr(v, '/'), last[PATH_MAX_V];
+  if (!b || b < v + 2) return;
+  strcpy(last, b + 1);
+  safe_name(last);
+  *b = 0;
+  locate(v);
+  if (strlen(v) + strlen(last) + 2 > PATH_MAX_V) last[0] = 0;
+  strcat(v, "/");
+  strcat(v, last);
+}
+
 /* is this virtual path an existing folder? */
 static int is_dir(const char *v)
 {
@@ -434,6 +503,7 @@ static void cmd_list(struct session *s, int type, const char *arg)
   /* LIST -la, LIST -a DIR: ignore the options */
   while (arg && *arg == '-') { while (*arg && *arg != ' ') arg++; while (*arg == ' ') arg++; }
   if (path_resolve(s->cwd, arg && *arg ? arg : ".", v) < 0) { reply(s, "550 Bad path."); return; }
+  locate(v);
   k = to_native(v, n);
   s->root_list = 0; s->dir_open = 0;
   if (k == 1) {
@@ -460,7 +530,7 @@ static void cmd_retr(struct session *s, const char *arg)
   char v[PATH_MAX_V], n[PATH_MAX_V], what[48];
   const char *base;
   struct fs_entry e;
-  if (path_resolve(s->cwd, arg, v) < 0 || to_native(v, n) != 0 || fs_stat(n, &e) || e.isdir) {
+  if (path_resolve(s->cwd, arg, v) < 0 || locate(v) || to_native(v, n) != 0 || fs_stat(n, &e) || e.isdir) {
     reply(s, "550 No such file."); s->rest = 0; return;
   }
   s->fh = fs_open_read(n);
@@ -483,7 +553,7 @@ static void cmd_stor(struct session *s, const char *arg, int append)
 {
   char v[PATH_MAX_V], n[PATH_MAX_V], what[48];
   const char *base;
-  if (path_resolve(s->cwd, arg, v) < 0 || to_native(v, n) != 0 || n[3] == 0) {
+  if (path_resolve(s->cwd, arg, v) < 0 || (new_name(v), to_native(v, n)) != 0 || n[3] == 0) {
     reply(s, "553 Bad file name."); s->rest = 0; return;
   }
   if (in_use(n)) { reply(s, "450 This file is being transferred."); s->rest = 0; return; }
@@ -506,7 +576,7 @@ static void cmd_mlst(struct session *s, const char *arg)
   char v[PATH_MAX_V], n[PATH_MAX_V], date[24];
   struct fs_entry e;
   int k;
-  if (path_resolve(s->cwd, arg, v) < 0 || (k = to_native(v, n)) < 0) { reply(s, "550 No such file."); return; }
+  if (path_resolve(s->cwd, arg, v) < 0 || locate(v) || (k = to_native(v, n)) < 0) { reply(s, "550 No such file."); return; }
   memset(&e, 0, sizeof(e));
   if (k == 1 || n[3] == 0) { e.isdir = 1; e.year = 2026; e.mon = 1; e.day = 1; }
   else if (fs_stat(n, &e)) { reply(s, "550 No such file."); return; }
@@ -534,9 +604,10 @@ static void cmd_file_op(struct session *s, const char *cmd, const char *arg)
 {
   char v[PATH_MAX_V], n[PATH_MAX_V];
   struct fs_entry e;
-  if (path_resolve(s->cwd, arg, v) < 0 || to_native(v, n) != 0 || n[3] == 0) {
-    reply(s, "550 Not allowed here."); return;
-  }
+  if (path_resolve(s->cwd, arg, v) < 0) { reply(s, "550 Bad path."); return; }
+  if (!strcmp(cmd, "MKD") || !strcmp(cmd, "XMKD") || !strcmp(cmd, "RNTO")) new_name(v);
+  else if (locate(v)) { reply(s, "550 Several files are shown with this name: use the real one, such as FATAL FU.PDF."); return; }
+  if (to_native(v, n) != 0 || n[3] == 0) { reply(s, "550 Not allowed here."); return; }
   if (!strcmp(cmd, "DELE")) {
     int r;
     if (in_use(n)) { reply(s, "450 This file is being transferred."); return; }
@@ -626,7 +697,7 @@ static void command(struct session *s, char *line)
   } else if (!strcmp(cmd, "CWD") || !strcmp(cmd, "XCWD") || !strcmp(cmd, "CDUP") || !strcmp(cmd, "XCUP")) {
     char v[PATH_MAX_V];
     if (cmd[1] == 'D' || cmd[2] == 'U') arg = "..";
-    if (path_resolve(s->cwd, arg, v) == 0 && is_dir(v)) {
+    if (path_resolve(s->cwd, arg, v) == 0 && locate(v) == 0 && is_dir(v)) {
       strcpy(s->cwd, v);
       reply(s, "250 Folder is now %s.", v);
     } else

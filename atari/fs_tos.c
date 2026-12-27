@@ -93,6 +93,63 @@ long fs_write(long h, const void *buf, long n) { return Fwrite((short)h, n, buf)
 void fs_close(long h) { Fclose((short)h); }
 int  fs_seek(long h, uint32_t off) { return Fseek((long)off, (short)h, 0) == (long)off ? 0 : -1; }
 
+/* "FATAL" -> "FATAL ??": the character where the shown name was cut is a
+ * space, what follows is unknown */
+static char *hidden(char *o, const char *a, int n, int full)
+{
+  int i;
+  for (i = 0; i < full; i++) *o++ = i < n ? a[i] : i == n ? ' ' : '?';
+  return o;
+}
+
+int fs_real_name(char *path, int room)
+{
+  static const char order[] = " ETAOINSRHLDCUMFPGWYBVKXJQZ0123456789_-!#$%&'()@^`{}~+,;=[]<>|\"/";
+  char *name = strrchr(path, '\\'), *dot, *o, *q, *w;
+  char pat[180];
+  long mem[12], r;
+  struct dta *t = (struct dta *)mem;
+  void *old;
+  int nb, ne, found = 0, c;
+  if (!name || !name[1] || strpbrk(name, "*? ")) return 0;
+  name++;
+  dot = strchr(name, '.');
+  nb = dot ? (int)(dot - name) : (int)strlen(name);
+  ne = dot ? (int)strlen(dot + 1) : 0;
+  if (nb < 1 || nb > 8 || ne > 3 || (dot && strchr(dot + 1, '.'))) return 0;
+  if ((int)(name - path) + 14 > (int)sizeof(pat) || (int)(name - path) + 14 > room) return 0;
+  memcpy(pat, path, (size_t)(name - path));
+  w = pat + (name - path);
+  o = hidden(w, name, nb, 8);
+  *o++ = '.';
+  *hidden(o, dot ? dot + 1 : "", ne, 3) = 0;
+
+  old = (void *)Fgetdta();
+  Fsetdta((void *)t);
+  for (r = Fsfirst(pat, A_DIR | A_HIDE); r == 0; r = Fsnext())
+    if (!(t->attr & A_LABEL)) found++;
+  if (found == 1) {
+    /* GEMDOS only searches with '?': find the letters one by one */
+    for (q = w; *q && found == 1; q++) {
+      if (*q != '?') continue;
+      for (c = 0; c < (int)sizeof(order) - 1 + 128; c++) {
+        *q = c < (int)sizeof(order) - 1 ? order[c] : (char)(128 + c - ((int)sizeof(order) - 1));
+        if (Fsfirst(pat, A_DIR | A_HIDE) == 0) break;
+      }
+      if (c == (int)sizeof(order) - 1 + 128) found = 0;
+    }
+  }
+  Fsetdta(old);
+  if (found != 1) return found ? -1 : 0;
+  /* without the spaces at the end of the two parts */
+  for (q = w; *q != '.' || q < w + 8; q++) ;
+  for (o = q; o > w && o[-1] == ' '; o--) ;
+  memmove(o, q, strlen(q) + 1);
+  for (q = o + strlen(o); q > w && (q[-1] == ' ' || q[-1] == '.'); ) *--q = 0;
+  strcpy(name, w);
+  return 1;
+}
+
 int fs_mkdir(const char *path)  { return Dcreate(path) ? -1 : 0; }
 int fs_rmdir(const char *path)  { return Ddelete(path) ? -1 : 0; }
 

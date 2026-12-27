@@ -126,6 +126,7 @@ int  fs_seek(long h, uint32_t off) { return lseek((int)h, off, SEEK_SET) < 0 ? -
 
 int fs_mkdir(const char *path) { char p[512]; host_path(path, p, sizeof(p)); return mkdir(p, 0755); }
 int fs_rmdir(const char *path) { char p[512]; host_path(path, p, sizeof(p)); return rmdir(p); }
+int fs_real_name(char *path, int room) { (void)path; (void)room; return 0; }
 int fs_delete(const char *path) { char p[512]; host_path(path, p, sizeof(p)); return unlink(p); }
 int fs_rename(const char *from, const char *to)
 {
