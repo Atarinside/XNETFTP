@@ -24,10 +24,15 @@ When you start a program, a game for example, the connections are closed and the
 card is stopped; the network starts again back on the desktop. (With EmuTOS it may
 start again inside a GEM program.)
 
+Tick **[X] Keep network on in programs** to stop nothing: the server goes on
+working inside GEM programs. A game or a TOS program gives no time to desk
+accessories, so the server waits until it ends; FileZilla is then still connected,
+unless it asked something meanwhile.
+
 Drives appear as folders (`/C`, `/D`…). The user guide is built in: **[?]**.
 
 ## Settings
-`C:\XNETFTP.INF`, a text file created at the first start: `ON`, `DHCP`, `IP`,
+`C:\XNETFTP.INF`, a text file created at the first start: `ON`, `KEEP`, `DHCP`, `IP`,
 `MASK`, `GATEWAY`, `NAME`, `USER`, `PASS`, `PORT`, `FLOPPIES`, `MAC`. With an
 empty `USER`, anyone on the network can log in. FTP sends the password in clear
 text: keep it inside your home network.

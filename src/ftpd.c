@@ -151,12 +151,22 @@ static int to_native(const char *v, char *out)
   return 0;
 }
 
-static int exists(const char *v)
+/* Does it exist?  If so v gets the name that is on the disk: GEMDOS also
+ * finds "UNNOMDED" when asked for "UnNomDeDossier". */
+static int exists(char *v)
 {
-  char n[PATH_MAX_V];
+  char n[PATH_MAX_V], *b;
   struct fs_entry e;
   int k = to_native(v, n);
-  return k == 1 || (k == 0 && (n[3] == 0 || fs_stat(n, &e) == 0));
+  if (k == 1) return 1;
+  if (k < 0) return 0;
+  if (n[3] == 0) return 1;
+  if (fs_stat(n, &e)) return 0;
+  b = strrchr(v, '/') + 1;
+  /* (with a space, what GEMDOS shows is not the real name) */
+  if (*b && e.name[0] && !strchr(b, ' ') && (size_t)(b - v) + strlen(e.name) < PATH_MAX_V)
+    strcpy(b, e.name);
+  return 1;
 }
 
 /* Make a name that GEMDOS can find again: "Fatal Fury.pdf" would be stored
@@ -553,11 +563,12 @@ static void cmd_stor(struct session *s, const char *arg, int append)
 {
   char v[PATH_MAX_V], n[PATH_MAX_V], what[48];
   const char *base;
-  if (path_resolve(s->cwd, arg, v) < 0 || (new_name(v), to_native(v, n)) != 0 || n[3] == 0) {
+  if (path_resolve(s->cwd, arg, v) < 0 || (new_name(v), exists(v), to_native(v, n)) != 0 || n[3] == 0) {
     reply(s, "553 Bad file name."); s->rest = 0; return;
   }
   if (in_use(n)) { reply(s, "450 This file is being transferred."); s->rest = 0; return; }
   s->fh = fs_open_write(n, append, s->rest);
+  if (s->fh >= 0 && exists(v)) to_native(v, n);    /* the name it really got */
   strcpy(s->open_path, n);
   s->rest = 0;
   if (s->fh < 0) {
@@ -618,7 +629,7 @@ static void cmd_file_op(struct session *s, const char *cmd, const char *arg)
     else reply(s, "550 Cannot delete (TOS error %d).", r);
   } else if (!strcmp(cmd, "MKD") || !strcmp(cmd, "XMKD")) {
     if (fs_mkdir(n)) reply(s, "550 Cannot create the folder.");
-    else reply(s, "257 \"%s\" created.", v);
+    else { exists(v); reply(s, "257 \"%s\" created.", v); }
   } else if (!strcmp(cmd, "RMD") || !strcmp(cmd, "XRMD")) {
     if (fs_rmdir(n)) reply(s, "550 Cannot remove the folder (not empty?)."); else reply(s, "250 Removed.");
   } else if (!strcmp(cmd, "RNFR")) {
@@ -779,6 +790,7 @@ static void ctrl_recv(tcp_conn *c, const uint8_t *d, unsigned len)
     if (ch == '\n') {
       if (s->skip_line) { reply(s, "500 Line too long."); s->skip_line = 0; }
       else if (s->llen) { s->line[s->llen] = 0; command(s, s->line); }
+      else reply(s, "500 Empty command.");
       s->llen = 0;
       if (!s->used || s->ctrl != c) return;  /* session ended */
       continue;
@@ -860,10 +872,15 @@ void ftpd_stop(void)
 void ftpd_poll(void)
 {
   int i;
-  uint32_t now = sys_ms();
+  static uint32_t polled;
+  uint32_t now = sys_ms(), gap = now - polled;
+  polled = now;
   for (i = 0; i < FTP_SESSIONS; i++) {
     struct session *s = &sess[i];
     if (!s->used) continue;
+    /* we were not running (a program had the machine): that time does not
+     * count as idle */
+    if (gap > 2000) s->last_seen = now;
     if (s->xfer != X_NONE) { pump(s); s->last_seen = now; }
     else if (now - s->last_seen > IDLE_MS && !s->quitting) {
       reply(s, "421 Idle for too long, closing.");

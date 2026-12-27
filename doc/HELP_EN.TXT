@@ -14,6 +14,7 @@ BUTTONS
   [ Activate ] / [ Deactivate ]  switches the network on or off
   [DHCP/Static]                  address from the router, or static
   [?]                            this window
+  [X] Keep network on in programs    see GOOD TO KNOW
   If the network is on, it starts again at the next boot.
 
 FILEZILLA (on the PC)
@@ -31,6 +32,7 @@ SETTINGS: C:\XNETFTP.INF
   A text file, created at the first start. Change it with a text
   editor, then reboot.
     ON=1           start the network with the Atari
+    KEEP=0         1 = keep the network on in programs
     DHCP=1         1 = automatic, 0 = static address
     IP= MASK= GATEWAY=   static address
     USER= PASS=    FTP account (empty = free access)
@@ -42,8 +44,10 @@ GOOD TO KNOW
   - The network stops by itself when you start a program, and starts
     again back on the desktop. Running transfers are cut: let them
     finish first.
-  - To use it inside a GEM program, open this accessory there and
-    click [ Activate ].
+  - With [X] Keep network on in programs, nothing is stopped. In a GEM
+    program the server goes on working. A game or a TOS program leaves
+    no time to accessories: the server waits, and FileZilla is still
+    connected when you are back, if it asked nothing meanwhile.
   - The password travels in clear text, as always with FTP. Keep it
     inside your home network: do not open the port to the Internet.
   - Deleting a read-only file with the FTP client works: it is not

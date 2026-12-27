@@ -58,6 +58,7 @@ static void set(struct settings *s, const char *k, const char *v)
 {
   const char *p = v;
   if      (!strcmp(k, "ON"))       s->on = *v == '1';
+  else if (!strcmp(k, "KEEP"))     s->keep = *v == '1';
   else if (!strcmp(k, "DHCP"))     s->net.dhcp = *v != '0';
   else if (!strcmp(k, "IP"))       read_ip(v, &s->net.ip);
   else if (!strcmp(k, "MASK"))     read_ip(v, &s->net.mask);
@@ -124,6 +125,7 @@ int config_save(const struct settings *s, const char *path)
   const uint8_t *m = s->net.mac;
   o += sprintf(o, "# XNETFTP - settings (edit with any text editor)\r\n");
   o += sprintf(o, "# ON=1: the network starts with the Atari\r\nON=%d\r\n", s->on);
+  o += sprintf(o, "# KEEP=1: the network stays on when a program starts\r\nKEEP=%d\r\n", s->keep);
   o += sprintf(o, "# DHCP=1: address from the router; DHCP=0: static address\r\nDHCP=%d\r\n", s->net.dhcp);
   o = put_ip(o, "IP", s->net.ip);
   o = put_ip(o, "MASK", s->net.mask);

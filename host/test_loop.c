@@ -12,12 +12,14 @@
 #include "../src/ftpd.h"
 #ifdef __atarist__
 #include <osbind.h>
-uint32_t sys_ms(void) { return *(volatile uint32_t *)0x4ba * 5; }
+static uint32_t later;                       /* to jump in time */
+uint32_t sys_ms(void) { return *(volatile uint32_t *)0x4ba * 5 + later; }
 static short log_h;
 static void out(const char *s) { Cconws(s); Cconws("\r\n"); Fwrite(log_h, strlen(s), s); Fwrite(log_h, 2L, "\r\n"); }
 #else
 #include <time.h>
-uint32_t sys_ms(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return t.tv_sec * 1000 + t.tv_nsec / 1000000; }
+static uint32_t later;
+uint32_t sys_ms(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return t.tv_sec * 1000 + t.tv_nsec / 1000000 + later; }
 static void out(const char *s) { puts(s); }
 #endif
 void sys_log(const char *f, ...) { (void)f; }
@@ -154,6 +156,7 @@ static long run(void)
   check(waitrep() == 220, "connect");
   check(cmd("USER greg") == 331 && cmd("PASS no") == 530, "wrong password refused");
   check(cmd("USER greg") == 331 && cmd("PASS falcon") == 230, "login");
+  check(cmd("") == 500, "empty line answered");
   check(cmd("CWD /C") == 250, "CWD /C");
   check(cmd("MKD XTST") == 257 && cmd("CWD XTST") == 250, "MKD + CWD");
   t = sys_ms(); check(store("STOR BIG.DAT", BIG), "STOR 300 KB"); t = sys_ms() - t;
@@ -178,6 +181,12 @@ static long run(void)
         && cmd("DELE A b.v2.txt") == 250 && cmd("SIZE A_b_v2.txt") == 550, "names with spaces and dots");
   check(cmd("MKD My dir") == 257 && cmd("CWD /C/XTST/My dir") == 250 && store("STOR x y", 9) && cmd("DELE x_y") == 250
         && cmd("CWD ..") == 250 && cmd("RMD My dir") == 250, "folder with a space");
+#ifdef __atarist__
+  check(cmd("MKD ALongFolderName") == 257 && strstr(rep, "\"/C/XTST/ALONGFOL\""), "MKD tells the real name"); out(rep);
+  check(cmd("CWD ALongFolderName") == 250 && strstr(rep, "/ALONGFOL.") && cmd("CWD ..") == 250 && cmd("RMD ALONGFOL") == 250, "CWD too");
+#endif
+  step(); later += 3600000UL; step();
+  check(cmd("NOOP") == 200, "still connected after an hour without running");
   check(pasv(NULL) && cmd("RETR BIG.DAT") == 150 && cmd("DELE BIG.DAT") == 450, "file in use kept");
   cmd("ABOR");
   check(cmd("RNFR BIG.DAT") == 350 && cmd("RNTO SUB/MOVED.DAT") == 250, "rename + move");

@@ -7,6 +7,8 @@
  * The network is served on AES timer events.  When a program is started,
  * the connections are closed and the card is stopped, so that a game has
  * the machine for itself; the network starts again back on the desktop.
+ * With the option KEEP nothing is stopped: a GEM program shares the machine
+ * with us, any other one freezes us, and the connections go on afterwards.
  * All memory is static.
  */
 #include <stdio.h>
@@ -23,8 +25,9 @@
 
 #define WIN_KIND  (NAME|CLOSER|MOVER)
 #define COLS 36
-#define ROWS 7
-#define BTN_ROW 6
+#define ROWS 8
+#define OPT_ROW 6
+#define BTN_ROW 7
 
 #define TICK_IDLE   20       /* ms between two looks at the card        */
 #define SLICE_MS    40       /* longest time given to the network       */
@@ -43,14 +46,14 @@ enum { ERR_NONE, ERR_CARD, ERR_MINT, ERR_STIK };
 enum {
   S_TITLE, S_NET, S_ON, S_OFF, S_PAUSED, S_IP_NONE, S_IP_WAIT, S_IP, S_STATIC, S_LOGIN,
   S_FREE, S_ACCOUNT, S_CLIENTS, S_ERR_CARD, S_ERR_MINT, S_ERR_STIK,
-  S_BTN_ON, S_BTN_OFF, S_BTN_MODE, S_NOWIN, S_LIC_TITLE, S_SAVE, S_COUNT
+  S_BTN_ON, S_BTN_OFF, S_BTN_MODE, S_KEEP, S_NOWIN, S_LIC_TITLE, S_SAVE, S_COUNT
 };
 static const char *const texts[S_COUNT] = {
   "  XNETFTP (network) ", "Network: %s", "ON", "OFF", "OFF while a program runs", "IP     : -",
   "IP     : waiting for DHCP...", "IP     : %u.%u.%u.%u (%s)", "static",
   "FTP    : port %u, %s", "free access", "account ", "Clients: %d",
   "Error: NetUSBee not found", "Error: not under MiNT", "Error: STiK/STinG is loaded",
-  "  Activate  ", " Deactivate ", "[DHCP/Static]",
+  "  Activate  ", " Deactivate ", "[DHCP/Static]", "[%c] Keep network on in programs",
   "[3][XNETFTP:|no window available][ OK ]", " XNETFTP - Help / About / Licences ",
   "[1][XNETFTP:|cannot write XNETFTP.INF][ OK ]"
 };
@@ -79,6 +82,7 @@ static int active, last_err;
 static int paused;                        /* on, but a program is running */
 static uint32_t quiet_since;              /* paused: when the desktop was back */
 static BASEPAGE *home;                    /* who ran when it was activated */
+static BASEPAGE *home_parent;             /* and who had started it */
 static int settling;                      /* at boot: the desktop is coming up */
 static long cpu_type;
 static struct ftpd_status fs_now;
@@ -177,6 +181,12 @@ static long net_step(void)
   return fs_now.sessions && now - last_rx < BUSY_MS;
 }
 
+static void set_home(BASEPAGE *front)
+{
+  home = front;
+  home_parent = front ? front->p_parent : NULL;
+}
+
 /* ---- status window -------------------------------------------------- */
 static void build_rows(void)
 {
@@ -205,6 +215,7 @@ static void build_rows(void)
   else strcpy(acc, T(S_FREE));
   sprintf(rows[2], T(S_LOGIN), (unsigned)cfg.ftp.port, acc);
   rows[2][COLS] = 0;
+  sprintf(rows[OPT_ROW], T(S_KEEP), cfg.keep ? 'X' : ' ');
   sprintf(rows[BTN_ROW], "[%s] %s [?]", active ? T(S_BTN_OFF) : T(S_BTN_ON), T(S_BTN_MODE));
 }
 
@@ -486,7 +497,7 @@ static void set_active(int on)
   paused = 0;
   if (on) {
     last_err = (int)run_super(net_start);
-    home = (BASEPAGE *)Supexec(foreground);
+    set_home((BASEPAGE *)Supexec(foreground));
   }
 }
 
@@ -505,8 +516,11 @@ static void watch_programs(void)
   BASEPAGE *front;
   if (!active && !paused) return;
   front = (BASEPAGE *)Supexec(foreground);
-  if (settling) { settling--; home = front; }
-  if (front != home) pause_net();
+  if (settling) { settling--; set_home(front); }
+  /* activated inside a program, or one started with the Atari: when it
+   * ends, the desktop that had started it is our home */
+  if (front != home && front && front == home_parent) set_home(front);
+  if (front != home && !cfg.keep) pause_net();
   else if (paused && (uint32_t)Supexec(read_clock) - quiet_since >= RESUME_MS) {
     paused = 0;
     last_err = (int)run_super(net_start);
@@ -522,10 +536,13 @@ static void handle_click(short mx, short my)
   if (mx < x || my < y || mx >= x + w || my >= y + h) return;
   col = (mx - x - char_w / 2) / char_w;
   row = (my - y - 2) / char_h;
-  if (row != BTN_ROW) return;
+  if (row != BTN_ROW && (row != OPT_ROW || col < 0 || col >= (int)strlen(rows[OPT_ROW]))) return;
   /* act once, when the button is released */
   evnt_multi(MU_BUTTON, 1, 1, 0, 0, b, &d[0], &d[1], &d[2], &d[3], &d[4], &d[5]);
-  if (col >= BTN1_C0 && col <= BTN1_C1) {
+  if (row == OPT_ROW) {
+    cfg.keep = !cfg.keep;
+    save();
+  } else if (col >= BTN1_C0 && col <= BTN1_C1) {
     settling = 0;
     set_active(!active);
     cfg.on = active;
@@ -546,7 +563,7 @@ static void message(short *buf)
   } else if (buf[0] == AC_CLOSE) {          /* the AES removed our windows */
     close_window(1); close_lic_window(1);
     settling = 0;
-    pause_net();
+    if (!cfg.keep) pause_net();
   } else if (lic_win >= 0 && buf[3] == lic_win) {
     lic_message(buf);
   } else if (win >= 0 && buf[3] == win) {

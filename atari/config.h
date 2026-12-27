@@ -5,6 +5,7 @@
 #include "../src/ftpd.h"
 struct settings {
   int on;                    /* the network was on: start it at boot */
+  int keep;                  /* do not stop it when a program starts */
   int have_mac;
   struct net_config net;
   struct ftpd_config ftp;
