@@ -9,7 +9,7 @@ usable**.
 
 > **Status: first version, running on a real Falcon 030** (68882, 14 MB, TOS
 > 4.04, CompactFlash with HDDriver 12, NetUSBee): DHCP, FileZilla login,
-> browsing the drives and downloads. Uploads were tested on a PC (including with lost
+> browsing the drives and downloads, with transfers reaching 240 KB/s. Uploads were tested on a PC (including with lost
 > packets) and on an emulated Falcon and ST. Not tried yet on a real ST or TT.
 
 ## Install
