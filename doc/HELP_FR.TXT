@@ -1,0 +1,48 @@
+XNETFTP - MODE D'EMPLOI
+=======================
+
+Serveur FTP pour la carte NetUSBee (ou EtherNEC). Il fonctionne en
+arrière-plan : le bureau GEM reste utilisable pendant les transferts
+avec FileZilla ou un autre client FTP.
+
+INSTALLATION
+  1. Copier XNETFTP.ACC à la racine du disque de boot (C:\).
+  2. Retirer UIP.ACC : les deux ne peuvent pas partager la carte.
+  3. Redémarrer, puis menu "Bureau" > "XNETFTP (réseau)".
+
+BOUTONS
+  [ Activer ] / [ Désactiver ]   allume ou coupe le réseau
+  [DHCP/Fixe]                    adresse donnée par la box, ou fixe
+  [?]                            cette fenêtre
+  Si le réseau est actif, il redémarre tout seul au prochain boot.
+
+FILEZILLA (sur le PC)
+  Hôte : l'adresse IP affichée dans la fenêtre
+  Port : 21
+  Utilisateur et mot de passe : ceux de XNETFTP.INF ; si USER est
+  vide, n'importe quel nom est accepté.
+  Dans le Gestionnaire de sites, choisir le chiffrement "Connexion FTP
+  simple (non sécurisée)". Garder le mode passif (réglage par défaut).
+  Le Falcon apparaît comme un dossier par disque : /C, /D...
+  Les noms de fichiers sont limités à 8 + 3 caractères.
+
+RÉGLAGES : C:\XNETFTP.INF
+  Fichier texte créé au premier démarrage. Le modifier avec un éditeur
+  de texte, puis redémarrer.
+    ON=1           démarre le réseau avec l'Atari
+    DHCP=1         1 = automatique, 0 = adresse fixe
+    IP= MASK= GATEWAY=   adresse fixe
+    USER= PASS=    compte FTP (vide = accès libre)
+    PORT=21        port FTP
+    FLOPPIES=0     1 = montrer aussi A: et B:
+    MAC=           adresse Ethernet, si la carte n'en a pas
+
+À SAVOIR
+  - Le réseau est en pause quand un jeu ou un programme TOS prend toute
+    la machine. Attendre la fin des transferts avant de le lancer.
+  - Le mot de passe circule en clair, comme toujours en FTP. À garder
+    dans le réseau de la maison : ne pas ouvrir le port sur Internet.
+  - 4 connexions au maximum. Dans FileZilla, limiter les transferts
+    simultanés à 1 donne le meilleur débit.
+  - Ne pas utiliser avec STiK / STinG, ni sous MiNT.
+

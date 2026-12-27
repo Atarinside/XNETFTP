@@ -1,0 +1,15 @@
+# PC test build of XNETFTP (Linux, TAP interface)
+CFLAGS = -O2 -g -Wall -Wextra -Wno-unused-parameter -std=gnu99 -DXNETFTP_DEBUG -fsanitize=address,undefined
+SRCS = src/net.c src/tcp.c src/dhcp.c src/ftpd.c host/fs_posix.c host/main_host.c
+xnetftp_host: $(SRCS) src/*.h
+	gcc $(CFLAGS) $(SRCS) -o $@
+.PHONY: test clean
+clean:
+	rm -f xnetftp_host test_nic test_loop
+test_nic: atari/nic_ne.c host/test_nic.c src/net.h
+	gcc $(CFLAGS) -DNE_TEST atari/nic_ne.c host/test_nic.c -o $@
+test_loop: src/*.c src/*.h host/fs_posix.c host/test_loop.c
+	gcc $(CFLAGS) src/net.c src/tcp.c src/dhcp.c src/ftpd.c host/fs_posix.c host/test_loop.c -o $@
+test: test_nic test_loop
+	./test_nic
+	mkdir -p /tmp/xnetftp_test/C && XNETFTP_ROOT=/tmp/xnetftp_test ./test_loop

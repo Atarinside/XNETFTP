@@ -1,0 +1,48 @@
+XNETFTP - USER GUIDE
+====================
+
+FTP server for the NetUSBee (or EtherNEC) card. It runs in the
+background: the GEM desktop stays usable during the transfers with
+FileZilla or another FTP client.
+
+INSTALLATION
+  1. Copy XNETFTP.ACC to the root of the boot drive (C:\).
+  2. Remove UIP.ACC: they cannot share the card.
+  3. Reboot, then "Desk" menu > "XNETFTP (network)".
+
+BUTTONS
+  [ Activate ] / [ Deactivate ]  switches the network on or off
+  [DHCP/Static]                  address from the router, or static
+  [?]                            this window
+  If the network is on, it starts again at the next boot.
+
+FILEZILLA (on the PC)
+  Host: the IP address shown in the window
+  Port: 21
+  User and password: those of XNETFTP.INF; if USER is empty, any name
+  is accepted.
+  In the Site Manager, choose the encryption "Only use plain FTP
+  (insecure)". Keep the passive mode (the default).
+  The Atari appears as one folder per drive: /C, /D...
+  File names are limited to 8 + 3 characters.
+
+SETTINGS: C:\XNETFTP.INF
+  A text file, created at the first start. Change it with a text
+  editor, then reboot.
+    ON=1           start the network with the Atari
+    DHCP=1         1 = automatic, 0 = static address
+    IP= MASK= GATEWAY=   static address
+    USER= PASS=    FTP account (empty = free access)
+    PORT=21        FTP port
+    FLOPPIES=0     1 = show A: and B: too
+    MAC=           Ethernet address, if the card has none
+
+GOOD TO KNOW
+  - The network pauses while a game or a TOS program owns the machine.
+    Let the transfers finish before starting one.
+  - The password travels in clear text, as always with FTP. Keep it
+    inside your home network: do not open the port to the Internet.
+  - 4 connections at most. In FileZilla, limiting the simultaneous
+    transfers to 1 gives the best speed.
+  - Not compatible with STiK / STinG, nor with MiNT.
+

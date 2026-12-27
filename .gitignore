@@ -1,0 +1,5 @@
+build/
+*.o
+xnetftp_host
+test_loop
+test_nic
