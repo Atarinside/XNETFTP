@@ -4,6 +4,7 @@
  *
  *   xnetftp_host [-i tap0] [-a 10.99.0.2] [-d] [-l LOSS%] [-u user -p pass]
  *
+ * -s makes the card as slow as on an Atari (2500 us per KB is about right).
  * -l drops that percentage of frames in each direction, to test the
  * TCP retransmissions.
  *
@@ -28,6 +29,7 @@
 
 static int tap = -1;
 static int loss;
+static int slow;                 /* -s: time per KB on the card, in us */
 static volatile int stop;
 
 uint32_t sys_ms(void)
@@ -51,6 +53,7 @@ static int lose(void) { return loss && (rand() % 100) < loss; }
 
 int nic_send(const uint8_t *f, unsigned len)
 {
+  if (slow) usleep(slow * (len + 100) / 1024);
   if (lose()) return 0;
   return (int)write(tap, f, len);
 }
@@ -58,6 +61,7 @@ int nic_send(const uint8_t *f, unsigned len)
 int nic_recv(uint8_t *f, unsigned max)
 {
   int n = (int)read(tap, f, max);
+  if (n > 0 && slow) usleep(slow * (unsigned)(n + 100) / 1024);
   if (n > 0 && lose()) return 0;
   return n > 0 ? n : 0;
 }
@@ -93,6 +97,7 @@ int main(int argc, char **argv)
     else if (!strcmp(argv[i], "-a") && i + 1 < argc) nc.ip = parse_ip(argv[++i]);
     else if (!strcmp(argv[i], "-d")) nc.dhcp = 1;
     else if (!strcmp(argv[i], "-l") && i + 1 < argc) loss = atoi(argv[++i]);
+    else if (!strcmp(argv[i], "-s") && i + 1 < argc) slow = atoi(argv[++i]);
     else if (!strcmp(argv[i], "-u") && i + 1 < argc) snprintf(fc.user, sizeof(fc.user), "%s", argv[++i]);
     else if (!strcmp(argv[i], "-p") && i + 1 < argc) snprintf(fc.pass, sizeof(fc.pass), "%s", argv[++i]);
     else if (!strcmp(argv[i], "-P") && i + 1 < argc) fc.port = (uint16_t)atoi(argv[++i]);

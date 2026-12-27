@@ -117,27 +117,22 @@ static char *put_ip(char *o, const char *k, ip4_t a)
                      (unsigned)(a >> 8) & 255, (unsigned)a & 255);
 }
 
-int config_save(const struct settings *s, const char *path, int fr)
+int config_save(const struct settings *s, const char *path)
 {
   char *o = text;
   long h, n;
   const uint8_t *m = s->net.mac;
-  o += sprintf(o, fr ? "# XNETFTP - r\202glages (modifiable avec un \202diteur de texte)\r\n"
-                     : "# XNETFTP - settings (edit with any text editor)\r\n");
-  o += sprintf(o, fr ? "# ON=1 : le r\202seau d\202marre avec l'Atari\r\nON=%d\r\n"
-                     : "# ON=1: the network starts with the Atari\r\nON=%d\r\n", s->on);
-  o += sprintf(o, fr ? "# DHCP=1 : adresse donn\202e par la box ; DHCP=0 : adresse fixe\r\nDHCP=%d\r\n"
-                     : "# DHCP=1: address from the router; DHCP=0: static address\r\nDHCP=%d\r\n", s->net.dhcp);
+  o += sprintf(o, "# XNETFTP - settings (edit with any text editor)\r\n");
+  o += sprintf(o, "# ON=1: the network starts with the Atari\r\nON=%d\r\n", s->on);
+  o += sprintf(o, "# DHCP=1: address from the router; DHCP=0: static address\r\nDHCP=%d\r\n", s->net.dhcp);
   o = put_ip(o, "IP", s->net.ip);
   o = put_ip(o, "MASK", s->net.mask);
   o = put_ip(o, "GATEWAY", s->net.gw);
   o += sprintf(o, "NAME=%s\r\n", s->net.hostname);
-  o += sprintf(o, fr ? "# Compte FTP. USER vide = acc\212s libre\r\nUSER=%s\r\nPASS=%s\r\n"
-                     : "# FTP account. Empty USER = free access\r\nUSER=%s\r\nPASS=%s\r\n",
+  o += sprintf(o, "# FTP account. Empty USER = free access\r\nUSER=%s\r\nPASS=%s\r\n",
                s->ftp.user, s->ftp.pass);
   o += sprintf(o, "PORT=%u\r\n", (unsigned)s->ftp.port);
-  o += sprintf(o, fr ? "# FLOPPIES=1 : montrer aussi A: et B:\r\nFLOPPIES=%d\r\n"
-                     : "# FLOPPIES=1: show A: and B: too\r\nFLOPPIES=%d\r\n", s->ftp.floppies);
+  o += sprintf(o, "# FLOPPIES=1: show A: and B: too\r\nFLOPPIES=%d\r\n", s->ftp.floppies);
   if (s->have_mac)
     o += sprintf(o, "MAC=%02x:%02x:%02x:%02x:%02x:%02x\r\n", m[0], m[1], m[2], m[3], m[4], m[5]);
   n = (long)(o - text);

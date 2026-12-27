@@ -28,18 +28,20 @@
 #define TICK_IDLE   20       /* ms between two looks at the card        */
 #define SLICE_MS    40       /* longest time given to the network       */
 #define LINGER_MS   10       /* wait that long for the next frame       */
+#define BUSY_MS     100      /* look again at once for that long        */
+#define SHOW_MS     500      /* refresh the figures that often          */
 
 long _stksize = 16384;
 
 enum { ERR_NONE, ERR_CARD, ERR_MINT, ERR_STIK };
 
-/* ---- English / French (Atari characters in octal) ------------------ */
+/* ---- texts ---------------------------------------------------------- */
 enum {
   S_TITLE, S_NET, S_ON, S_OFF, S_IP_NONE, S_IP_WAIT, S_IP, S_STATIC, S_LOGIN,
   S_FREE, S_ACCOUNT, S_CLIENTS, S_ERR_CARD, S_ERR_MINT, S_ERR_STIK,
   S_BTN_ON, S_BTN_OFF, S_BTN_MODE, S_NOWIN, S_LIC_TITLE, S_SAVE, S_COUNT
 };
-static const char *const str_en[S_COUNT] = {
+static const char *const texts[S_COUNT] = {
   "  XNETFTP (network) ", "Network: %s", "ON", "OFF", "IP     : -",
   "IP     : waiting for DHCP...", "IP     : %u.%u.%u.%u (%s)", "static",
   "FTP    : port %u, %s", "free access", "account ", "Clients: %d",
@@ -48,29 +50,15 @@ static const char *const str_en[S_COUNT] = {
   "[3][XNETFTP:|no window available][ OK ]", " XNETFTP - Help / About / Licences ",
   "[1][XNETFTP:|cannot write XNETFTP.INF][ OK ]"
 };
-static const char *const str_fr[S_COUNT] = {
-  "  XNETFTP (r\202seau) ", "R\202seau : %s", "ACTIF", "INACTIF", "IP     : -",
-  "IP     : attente DHCP...", "IP     : %u.%u.%u.%u (%s)", "fixe",
-  "FTP    : port %u, %s", "acc\212s libre", "compte ", "Clients: %d",
-  "Erreur: NetUSBee absente", "Erreur: pas sous MiNT", "Erreur: STiK/STinG charg\202",
-  "  Activer   ", " D\202sactiver ", "[DHCP/Fixe]",
-  "[3][XNETFTP:|plus de fen\210tre disponible][ OK ]", " XNETFTP - Aide / \266 propos / Licences ",
-  "[1][XNETFTP:|\202criture de XNETFTP.INF|impossible][ OK ]"
-};
-static const char *const *tr = str_en;
-static int french;
-#define T(id) (tr[id])
+#define T(id) (texts[id])
 
 /* ---- help and licences are part of the program --------------------- */
 #include "help_en.h"
-#include "help_fr.h"
 #include "license_text.h"
-static const char *const *help = help_en;
-static int help_lines = HELP_EN_LINES;
-#define LIC_TOTAL (help_lines + LICENSE_TEXT_LINES)
+#define LIC_TOTAL (HELP_EN_LINES + LICENSE_TEXT_LINES)
 static const char *lic_line(int i)
 {
-  return i < help_lines ? help[i] : license_text[i - help_lines];
+  return i < HELP_EN_LINES ? help_en[i] : license_text[i - HELP_EN_LINES];
 }
 
 /* ---- state --------------------------------------------------------- */
@@ -103,13 +91,8 @@ static int cookie(long id, long *val)
 static long read_system(void)
 {
   long v;
-  int lang = -1;
-  unsigned char *os = *(unsigned char **)(*(unsigned char **)0x4f2 + 8);
   inf_path[0] = (char)('A' + *(volatile short *)0x446);     /* boot drive */
   if (cookie(0x5f435055L, &v)) cpu_type = v;                /* _CPU */
-  if (cookie(0x5f414b50L, &v)) lang = (int)((v >> 8) & 255); /* _AKP */
-  if (lang < 0) lang = *(unsigned short *)(os + 0x1c) >> 1;
-  french = (lang == 2 || lang == 7);
   return crit_install();
 }
 
@@ -159,28 +142,29 @@ static long net_stop(void)
   return 0;
 }
 
-/* one slice of network work; returns 1 while data is moving */
+/* One slice of network work.  Returns 1 if the next one should come at
+ * once: between two files FileZilla exchanges many short commands, and
+ * each would otherwise wait for the next timer tick. */
 static long net_step(void)
 {
-  uint32_t t0 = sys_ms(), last = t0, now;
-  uint32_t seen = net.rx_frames, start = seen;
-  int moving = fs_now.busy;                /* wait for the next frame */
+  static uint32_t last_rx;
+  uint32_t t0 = sys_ms(), now;
+  uint32_t seen = net.rx_frames;
   do {
     net_poll();
     net_timers();
     ftpd_poll();
     now = sys_ms();
-    if (net.rx_frames != seen) { seen = net.rx_frames; last = now; moving = 1; }
-  } while (now - t0 < SLICE_MS && moving && now - last < LINGER_MS);
+    if (net.rx_frames != seen) { seen = net.rx_frames; last_rx = now; }
+  } while (now - t0 < SLICE_MS && now - last_rx < LINGER_MS && fs_now.sessions);
   ftpd_status(&fs_now);
-  moving = fs_now.busy && net.rx_frames != start;
-  if (!fs_now.busy) rate_ms = 0;
-  else if (!rate_ms) { rate_ms = now; rate_bytes = fs_now.bytes; rate = 0; }
-  else if (now - rate_ms >= 1000) {
-    rate = fs_now.bytes >= rate_bytes ? (fs_now.bytes - rate_bytes) / 1024 * 1000 / (now - rate_ms) : 0;
-    rate_ms = now; rate_bytes = fs_now.bytes;
+  if (!fs_now.busy) { if (now - rate_ms > 2000) rate_ms = 0; }
+  else if (!rate_ms) { rate_ms = now; rate_bytes = fs_now.total; rate = 0; }
+  if (rate_ms && now - rate_ms >= 1000) {      /* all the transfers together */
+    rate = (fs_now.total - rate_bytes) / 1024 * 1000 / (now - rate_ms);
+    rate_ms = now; rate_bytes = fs_now.total;
   }
-  return moving;
+  return fs_now.sessions && now - last_rx < BUSY_MS;
 }
 
 /* ---- status window -------------------------------------------------- */
@@ -282,10 +266,16 @@ static void redraw_win(short w, const short *area, void (*draw)(const short *, c
   wind_update(END_UPDATE);
 }
 
+static long read_clock(void) { return (long)sys_ms(); }
+
 /* redraw only the lines that changed */
-static void refresh(void)
+static void refresh(int now)
 {
+  static uint32_t shown_at;
+  uint32_t t = (uint32_t)Supexec(read_clock);
   int i, a = -1, b = -1;
+  if (!now && t - shown_at < SHOW_MS) return;   /* drawing takes time */
+  shown_at = t;
   build_rows();
   for (i = 0; i < ROWS; i++)
     if (strcmp(rows[i], shown[i])) { if (a < 0) a = i; b = i; }
@@ -475,7 +465,7 @@ static void lic_message(short *buf)
 /* ---- actions -------------------------------------------------------- */
 static void save(void)
 {
-  if (config_save(&cfg, inf_path, french)) form_alert(1, T(S_SAVE));
+  if (config_save(&cfg, inf_path)) form_alert(1, T(S_SAVE));
 }
 
 static void set_active(int on)
@@ -508,7 +498,7 @@ static void handle_click(short mx, short my)
     save();
   } else if (col >= BTN3_C0 && col <= BTN3_C1)
     open_lic_window();
-  refresh();
+  refresh(1);
 }
 
 static void message(short *buf)
@@ -541,10 +531,9 @@ int main(void)
   Supexec(read_system);
   ap_id = appl_init();
   phys_h = graf_handle(&char_w, &char_h, &d1, &d2);
-  if (french) { tr = str_fr; help = help_fr; help_lines = HELP_FR_LINES; }
   menu_id = menu_register(ap_id, T(S_TITLE));
 
-  if (config_load(&cfg, inf_path)) config_save(&cfg, inf_path, french);
+  if (config_load(&cfg, inf_path)) config_save(&cfg, inf_path);
   if (cfg.on) set_active(1);
 
   for (;;) {
@@ -567,7 +556,7 @@ int main(void)
       down = mb & 1;
     }
     if (active) moving = run_super(net_step); else moving = 0;
-    refresh();
+    refresh(0);
   }
   return 0;
 }

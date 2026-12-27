@@ -11,5 +11,5 @@ struct settings {
 };
 void config_defaults(struct settings *s);
 int  config_load(struct settings *s, const char *path);   /* 0 = ok */
-int  config_save(const struct settings *s, const char *path, int french);
+int  config_save(const struct settings *s, const char *path);
 #endif

@@ -27,7 +27,7 @@
 #define TCP_MSS        (ETH_MTU - IP_HDR - TCP_HDR)    /* 1460 */
 
 #define ARP_ENTRIES    8
-#define TCP_CONNS      16            /* control + data connections        */
+#define TCP_CONNS      24            /* control + data connections        */
 #define TCP_LISTENERS  8
 
 /* ---------------------------------------------------------- byte access */

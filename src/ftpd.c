@@ -50,8 +50,9 @@ struct session {
   int      dir_open;
   struct fs_entry single;   /* LIST of one file                          */
   int      single_left;
-  uint8_t  wbuf[WBUF_SIZE];  /* STOR: data waiting to be written          */
-  unsigned wlen;
+  uint8_t  wbuf[WBUF_SIZE];  /* STOR: data to write; RETR: data read      */
+  unsigned wlen, rpos;       /* bytes in wbuf; RETR: already sent          */
+  unsigned rfirst;           /* RETR: size of the first read               */
   int      werr;
   uint32_t bytes;
   uint32_t last_seen;
@@ -65,7 +66,7 @@ static struct tcp_listener *ctrl_listener;
 static uint16_t pasv_next;
 static uint32_t files_in, files_out, last_bytes;
 static char last_what[48];
-static uint8_t rbuf[2048];                 /* RETR read buffer (shared) */
+static uint32_t total_bytes;               /* all the transfers */
 
 static const char *const months[] = { "Jan", "Feb", "Mar", "Apr", "May", "Jun",
   "Jul", "Aug", "Sep", "Oct", "Nov", "Dec" };
@@ -253,21 +254,32 @@ static void pump(struct session *s)
   tcp_conn *c = s->data;
   if (!c || !s->started) return;
   if (s->xfer == X_RETR && !s->eof) {
+    /* the disk is read in aligned blocks of WBUF_SIZE, and the network
+     * gets full segments: both are much faster that way */
     for (;;) {
-      unsigned room = tcp_space(c);
-      long n;
-      if (room < 512 && room < sizeof(rbuf)) break;
-      if (room > sizeof(rbuf)) room = sizeof(rbuf);
-      n = fs_read(s->fh, rbuf, (long)room);
-      if (n <= 0) {
-        fs_close(s->fh); s->fh = -1;
-        s->eof = 1;
-        if (n < 0) { reply(s, "451 Read error."); tcp_abort(c); s->data = NULL; xfer_reset(s); return; }
-        tcp_close(c);
-        break;
+      unsigned room = tcp_space(c), n;
+      if (s->rpos == s->wlen) {
+        long r;
+        if (room < TCP_MSS) break;
+        r = fs_read(s->fh, s->wbuf, (long)(s->rfirst ? s->rfirst : WBUF_SIZE));
+        s->rfirst = 0;
+        if (r <= 0) {
+          fs_close(s->fh); s->fh = -1;
+          s->eof = 1;
+          if (r < 0) { reply(s, "451 Read error."); tcp_abort(c); s->data = NULL; xfer_reset(s); return; }
+          tcp_close(c);
+          break;
+        }
+        s->rpos = 0; s->wlen = (unsigned)r;
       }
-      tcp_write(c, rbuf, (unsigned)n);
-      s->bytes += (uint32_t)n;
+      n = s->wlen - s->rpos;
+      if (n > room) n = room;
+      if (n < TCP_MSS && n < s->wlen - s->rpos) break;  /* wait for a full segment */
+      n = tcp_write(c, s->wbuf + s->rpos, n);
+      if (!n) break;
+      s->rpos += n;
+      s->bytes += n;
+      total_bytes += n;
     }
   } else if ((s->xfer == X_LIST || s->xfer == X_NLST || s->xfer == X_MLSD) && !s->eof) {
     char line[200];
@@ -321,6 +333,7 @@ static void data_recv(tcp_conn *c, const uint8_t *d, unsigned len)
   struct session *s = c->app;
   if (!s || s->xfer != X_STOR) return;
   s->bytes += len;
+  total_bytes += len;
   while (len) {
     unsigned n = WBUF_SIZE - s->wlen;
     if (n > len) n = len;
@@ -405,7 +418,7 @@ static void begin(struct session *s, int type, const char *what)
     return;
   }
   s->xfer = type;
-  s->bytes = 0; s->eof = 0; s->wlen = 0; s->werr = 0;
+  s->bytes = 0; s->eof = 0; s->wlen = 0; s->rpos = 0; s->werr = 0;
   snprintf(s->what, sizeof(s->what), "%s", what);
   snprintf(last_what, sizeof(last_what), "%s", what);
   reply(s, "150 Opening data connection.");
@@ -454,8 +467,9 @@ static void cmd_retr(struct session *s, const char *arg)
       fs_close(s->fh); s->fh = -1; s->rest = 0;
       reply(s, "554 Bad restart position."); return;
     }
-    s->rest = 0;
   }
+  s->rfirst = WBUF_SIZE - (unsigned)(s->rest % WBUF_SIZE);
+  s->rest = 0;
   base = strrchr(v, '/');
   snprintf(what, sizeof(what), "RETR %s", base ? base + 1 : v);
   begin(s, X_RETR, what);
@@ -771,6 +785,7 @@ void ftpd_status(struct ftpd_status *st)
       }
     }
   if (!st->busy) { snprintf(st->what, sizeof(st->what), "%s", last_what); st->bytes = last_bytes; }
+  st->total = total_bytes;
   st->files_in = files_in;
   st->files_out = files_out;
 }

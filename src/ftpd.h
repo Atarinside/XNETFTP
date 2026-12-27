@@ -23,6 +23,7 @@ struct ftpd_status {
   int      busy;          /* a transfer is running                    */
   char     what[48];      /* "RETR FILE.TXT"                          */
   uint32_t bytes;         /* bytes of the current / last transfer     */
+  uint32_t total;         /* bytes of all the transfers since the start */
   uint32_t files_in, files_out;
 };
 

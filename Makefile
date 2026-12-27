@@ -10,7 +10,7 @@ CFLAGS = -m68000 -O2 -std=gnu99 -fomit-frame-pointer -fno-builtin \
          -Wall -Wextra -Wno-unused-parameter -nostdlib -I$(LIBCMINI)/include
 OBJS = $(addprefix build/, acc.o accgem.o config.o nic_ne.o fs_tos.o crit.o ne_io.o fast.o \
          net.o tcp.o dhcp.o ftpd.o)
-TEXTS = atari/help_en.h atari/help_fr.h atari/license_text.h
+TEXTS = atari/help_en.h atari/license_text.h
 
 build/XNETFTP.ACC: $(OBJS)
 	$(CC) -m68000 -nostdlib -s -Wl,-e,__start $(LIBCMINI)/build/crt0.o $(OBJS) \
@@ -26,8 +26,6 @@ build/%.o: atari/%.s
 	$(CC) -m68000 -Wa,--register-prefix-optional -c $< -o $@
 atari/help_en.h: doc/HELP_EN.TXT gen_text.py
 	python3 gen_text.py $< $@ help_en
-atari/help_fr.h: doc/HELP_FR.TXT gen_text.py
-	python3 gen_text.py $< $@ help_fr
 atari/license_text.h: LICENSE gen_text.py
 	python3 gen_text.py $< $@ license_text
 clean:

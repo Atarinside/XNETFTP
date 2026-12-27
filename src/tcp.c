@@ -50,7 +50,7 @@ static struct ooo_seg ooo[TCP_CONNS][OOO_SLOTS];
 /* static send buffers: everything belongs to the program (an accessory
  * must not Malloc() memory at run time) */
 #define BIG_BUFS     6
-#define BIG_SIZE     8192
+#define BIG_SIZE     (8 * TCP_MSS)
 #define SMALL_BUFS   (TCP_CONNS - BIG_BUFS)
 #define SMALL_SIZE   1024
 
@@ -73,23 +73,31 @@ static uint32_t pseudo(ip4_t src, ip4_t dst, unsigned len)
 static int get_buffer(tcp_conn *c, int big)
 {
   int i;
-  if (big)
-    for (i = 0; i < BIG_BUFS; i++)
-      if (!big_used[i]) { big_used[i] = 1; c->sbuf = big_mem[i]; c->scap = BIG_SIZE; c->big = 1; return 1; }
-  for (i = 0; i < SMALL_BUFS; i++)
-    if (!small_used[i]) { small_used[i] = 1; c->sbuf = small_mem[i]; c->scap = SMALL_SIZE; c->big = 0; return 1; }
-  if (!big)                                /* borrow a large one */
-    for (i = 0; i < BIG_BUFS; i++)
-      if (!big_used[i]) { big_used[i] = 1; c->sbuf = big_mem[i]; c->scap = BIG_SIZE; c->big = 1; return 1; }
+  if (!big)
+    for (i = 0; i < SMALL_BUFS; i++)
+      if (!small_used[i]) { small_used[i] = 1; c->sbuf = small_mem[i]; c->scap = SMALL_SIZE; c->big = 0; return 1; }
+  for (i = 0; i < BIG_BUFS; i++)           /* a small one may borrow a large */
+    if (!big_used[i]) { big_used[i] = 1; c->sbuf = big_mem[i]; c->scap = BIG_SIZE; c->big = 1; return 1; }
   return 0;
+}
+
+/* Give the send buffer back as soon as everything is acknowledged.  A
+ * client that fetches many files opens one connection per file: the
+ * closing ones must not keep the buffers the next files need. */
+static void release_buffer(tcp_conn *c)
+{
+  int i;
+  if (!c->sbuf) return;
+  for (i = 0; i < BIG_BUFS; i++)   if (c->sbuf == big_mem[i])   big_used[i] = 0;
+  for (i = 0; i < SMALL_BUFS; i++) if (c->sbuf == small_mem[i]) small_used[i] = 0;
+  c->sbuf = NULL;
+  c->slen = 0;
 }
 
 static void conn_free(tcp_conn *c)
 {
-  int i;
   memset(ooo[c - conns], 0, sizeof(ooo[0]));
-  for (i = 0; i < BIG_BUFS; i++)   if (c->sbuf == big_mem[i])   big_used[i] = 0;
-  for (i = 0; i < SMALL_BUFS; i++) if (c->sbuf == small_mem[i]) small_used[i] = 0;
+  release_buffer(c);
   memset(c, 0, sizeof(*c));
 }
 
@@ -334,9 +342,11 @@ static int do_ack(tcp_conn *c, uint32_t ack, uint32_t wnd, unsigned dlen, uint8_
     if (fin_acked) {
       if (c->state == TCP_FIN_WAIT_1) {
         c->state = TCP_FIN_WAIT_2;
+        release_buffer(c);
         c->tw_until = sys_ms() + FIN_WAIT_2_MS;
       } else if (c->state == TCP_CLOSING) {
         c->state = TCP_TIME_WAIT; c->tw_until = sys_ms() + TIME_WAIT_MS;
+        release_buffer(c);
         notify_closed(c, 0);
         return 1;
       } else if (c->state == TCP_LAST_ACK) {
