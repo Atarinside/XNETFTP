@@ -59,6 +59,7 @@ static const char *const help_en[] = {
   "    PORT=21        FTP port",
   "    FLOPPIES=0     1 = show A: and B: too",
   "    MAC=           Ethernet address, if the card has none",
+  "    REBOOT=0       1 = the FTP command SITE REBOOT restarts the Atari",
   "    NTP=0          1 = set the clock from the network, see CLOCK",
   "    NTPSERVER=pool.ntp.org   time server (name or address)",
   "    TZ=60          local time - UTC in minutes (60: Paris, -300: New",
@@ -72,6 +73,12 @@ static const char *const help_en[] = {
   "  of the last setting. The server name is found with the DNS server",
   "  given by DHCP (the gateway with a static address).",
   "  Set TZ and DST for your country in XNETFTP.INF.",
+  "",
+  "REMOTE RESTART",
+  "  With REBOOT=1, a logged in FTP client can restart the Atari: in",
+  "  FileZilla, Server > Enter custom command > SITE REBOOT. It is refused",
+  "  while a transfer runs. Off by default: with a free access, anyone on",
+  "  your network could restart the Atari.",
   "",
   "GOOD TO KNOW",
   "  - The network stops by itself when you start a program, and starts",
@@ -91,4 +98,4 @@ static const char *const help_en[] = {
   "",
   "",
 };
-#define HELP_EN_LINES 87
+#define HELP_EN_LINES 94

@@ -64,6 +64,7 @@ struct session {
 
 static struct session sess[FTP_SESSIONS];
 static struct ftpd_config cfg;
+static uint32_t reboot_at;      /* 0: no restart asked */
 static struct tcp_listener *ctrl_listener;
 static uint16_t pasv_next;
 static uint32_t files_in, files_out, last_bytes;
@@ -929,7 +930,17 @@ static void command(struct session *s, char *line)
     reply(s, " %s", s->xfer != X_NONE ? s->what : "No transfer");
     reply(s, "211 End.");
   } else if (!strcmp(cmd, "SITE")) {
-    reply(s, "502 No SITE commands.");
+    char what[8];
+    for (i = 0; i < 7 && arg[i] && arg[i] != ' '; i++) what[i] = (char)upcase(arg[i]);
+    what[i] = 0;
+    if (strcmp(what, "REBOOT")) reply(s, "502 Only SITE REBOOT.");
+    else if (!cfg.reboot) reply(s, "504 SITE REBOOT is off: REBOOT=1 in the settings.");
+    else {
+      int k, busy = 0;
+      for (k = 0; k < FTP_SESSIONS; k++) if (sess[k].used && sess[k].xfer != X_NONE) busy = 1;
+      if (busy) reply(s, "450 A transfer is running: try again after it.");
+      else { reply(s, "200 Restarting the Atari in one second."); reboot_at = sys_ms() | 1; }
+    }
   } else {
     reply(s, "502 Command not implemented.");
   }
@@ -1010,6 +1021,7 @@ int ftpd_start(const struct ftpd_config *c)
 {
   memset(sess, 0, sizeof(sess));
   cfg = *c;
+  reboot_at = 0;
   if (!cfg.port) cfg.port = 21;
   ctrl_listener = tcp_listen(cfg.port, 0, 0, 0, ctrl_accept, NULL);
   return ctrl_listener ? 0 : -1;
@@ -1054,6 +1066,11 @@ void ftpd_poll(void)
       tcp_close(s->ctrl);
     }
   }
+}
+
+int ftpd_reboot_due(void)
+{
+  return reboot_at && sys_ms() - reboot_at >= 1000;
 }
 
 void ftpd_status(struct ftpd_status *st)

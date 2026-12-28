@@ -188,6 +188,10 @@ static long net_step(void)
     rate = (fs_now.total - rate_bytes) / 1024 * 1000 / (now - rate_ms);
     rate_ms = now; rate_bytes = fs_now.total;
   }
+  if (ftpd_reboot_due()) {                     /* SITE REBOOT: warm reset */
+    net_stop();
+    __asm__ volatile("move.w #0x2700,sr\n\tmove.l 4.w,a0\n\tjmp (a0)" ::: "a0");
+  }
   return fs_now.sessions && now - last_rx < BUSY_MS;
 }
 

@@ -18,6 +18,7 @@ struct ftpd_config {
                           /*    TOS show its "insert disk" alert)     */
   int  number;            /* 1: a long name whose cut form exists is  */
                           /*    stored as NAME~1, ~2...; 0: replaced  */
+  int  reboot;            /* 1: "SITE REBOOT" restarts the computer   */
 };
 
 struct ftpd_status {
@@ -35,5 +36,7 @@ void ftpd_account(const struct ftpd_config *cfg);  /* new user, password
                                     (for the logins to come) and "number" */
 void ftpd_poll(void);           /* call often: moves file data          */
 void ftpd_status(struct ftpd_status *st);
+int  ftpd_reboot_due(void);     /* 1: a client asked for a restart and  */
+                                /*    its answer has had time to leave  */
 
 #endif
