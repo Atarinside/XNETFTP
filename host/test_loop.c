@@ -189,6 +189,25 @@ static long run(void)
   check(cmd("MKD ALongFolderName") == 257 && strstr(rep, "\"/C/XTST/ALONGFOL\""), "MKD tells the real name"); out(rep);
   check(cmd("CWD ALongFolderName") == 250 && strstr(rep, "/ALONGFOL.") && cmd("CWD ..") == 250 && cmd("RMD ALONGFOL") == 250, "CWD too");
 #endif
+  check(store("STOR Rick Dangerous 1.zip", 100) && store("STOR Rick Dangerous 2.zip", 200) && strstr(rep, "Stored as "), "long names, replaced"); out(rep);
+  cmd("DELE Rick Dangerous 1.zip"); cmd("DELE Rick Dangerous 2.zip");
+  fc.number = 1; ftpd_account(&fc);
+  check(store("STOR Rick Dangerous 1.zip", 100) && strstr(rep, " RICK_DAN.ZIP"), "long names, numbered: the first"); out(rep);
+  check(store("STOR Rick Dangerous 2.zip", 200) && strstr(rep, " RICK_D~1.ZIP"), "the second"); out(rep);
+  check(store("STOR Rick Dangerous 2.zip", 300) && strstr(rep, " RICK_D~2.ZIP"), "a new version"); out(rep);
+  check(cmd("SIZE RICK_DAN.ZIP") == 213 && strstr(rep, " 100") && cmd("SIZE RICK_D~1.ZIP") == 213 && strstr(rep, " 200"), "nothing replaced");
+  check(cmd("SIZE Rick Dangerous 2.zip") == 213 && strstr(rep, " 300") && cmd("SIZE Rick Dangerous 1.zip") == 213 && strstr(rep, " 100"), "long names still understood");
+  check(cmd("DELE Rick Dangerous 3.zip") == 550, "unknown long name: nothing deleted"); out(rep);
+  for (int i = 3; i < 11; i++) store("STOR Rick Dangerous 2.zip", 10);
+  check(strstr(rep, " RICK_~10.ZIP") != NULL, "ten and more"); out(rep);
+  check(cmd("DELE RICK_D~3.ZIP") == 250 && store("STOR Rick Dangerous 9.zip", 10) && strstr(rep, " RICK_~11.ZIP"), "numbers only grow");
+  check(store("STOR SHORT.TXT", 10) && store("STOR SHORT.TXT", 20) && strstr(rep, "complete") && cmd("SIZE SHORT.TXT") == 213 && strstr(rep, " 20"), "short name: replaced");
+  check(store("STOR a b", 10) && store("STOR a b", 10) && strstr(rep, " A_B~1 "), "no extension"); out(rep);
+  check(pasv(NULL) && cmd("STOR Broken one.txt") == 150, "an upload that breaks..."); seg(&dat, 0x14, cmac, 0); step(); step(); rl = 0;
+  check(cmd("NOOP") > 0 && store("STOR Broken one.txt", 10) && strstr(rep, " BROKEN_O.TXT"), "...starts again under the same name"); out(rep);
+  cmd("DELE RICK_DAN.ZIP"); cmd("DELE SHORT.TXT"); cmd("DELE A_B"); cmd("DELE A_B~1"); cmd("DELE BROKEN_O.TXT");
+  for (int i = 1; i < 12; i++) { char c[30]; sprintf(c, i < 10 ? "DELE RICK_D~%d.ZIP" : "DELE RICK_~%d.ZIP", i); cmd(c); }
+  fc.number = 0; ftpd_account(&fc);
   step(); later += 3600000UL; step();
   check(cmd("NOOP") == 200, "still connected after an hour without running");
   check(pasv(NULL) && cmd("RETR BIG.DAT") == 150 && cmd("DELE BIG.DAT") == 450, "file in use kept");

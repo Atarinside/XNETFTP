@@ -31,8 +31,15 @@ unless it asked something meanwhile.
 
 Drives appear as folders (`/C`, `/D`…). The user guide is built in: **[?]**.
 
+## Long names
+The Atari keeps 8 + 3 characters: `Rick Dangerous 1.zip` and `Rick Dangerous 2.zip`
+both become `RICK_DAN.ZIP`, and the second one replaces the first. Tick **[X] Long
+names: add ~1 if existing** to keep both: the next ones become `RICK_D~1.ZIP`,
+`RICK_D~2.ZIP`... A name that already fits in 8 + 3 is never numbered, and folders
+are not either.
+
 ## Settings
-`C:\XNETFTP.INF`, a text file created at the first start: `ON`, `KEEP`, `DHCP`, `IP`,
+`C:\XNETFTP.INF`, a text file created at the first start: `ON`, `KEEP`, `NUMBER`, `DHCP`, `IP`,
 `MASK`, `GATEWAY`, `NAME`, `USER`, `PASS`, `PORT`, `FLOPPIES`, `MAC`. With an
 empty `USER`, anyone on the network can log in; the username and the password can
 also be typed in the window. FTP sends the password in clear

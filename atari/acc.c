@@ -25,12 +25,13 @@
 
 #define WIN_KIND  (NAME|CLOSER|MOVER)
 #define COLS 36
-#define ROWS 10
+#define ROWS 11
 #define USER_ROW 3
 #define PASS_ROW 4
 #define INFO_ROW 5
 #define OPT_ROW 8
-#define BTN_ROW 9
+#define NUM_ROW 9
+#define BTN_ROW 10
 
 #define TICK_IDLE   20       /* ms between two looks at the card        */
 #define SLICE_MS    40       /* longest time given to the network       */
@@ -49,14 +50,14 @@ enum { ERR_NONE, ERR_CARD, ERR_MINT, ERR_STIK };
 enum {
   S_TITLE, S_NET, S_ON, S_OFF, S_PAUSED, S_IP_NONE, S_IP_WAIT, S_IP, S_STATIC, S_LOGIN,
   S_FREE, S_ACCOUNT, S_USER, S_PASS, S_CLIENTS, S_ERR_CARD, S_ERR_MINT, S_ERR_STIK,
-  S_BTN_ON, S_BTN_OFF, S_BTN_MODE, S_KEEP, S_NOWIN, S_LIC_TITLE, S_SAVE, S_COUNT
+  S_BTN_ON, S_BTN_OFF, S_BTN_MODE, S_KEEP, S_NUMBER, S_NOWIN, S_LIC_TITLE, S_SAVE, S_COUNT
 };
 static const char *const texts[S_COUNT] = {
   "  XNETFTP (network) ", "Network: %s", "ON", "OFF", "OFF while a program runs", "IP     : -",
   "IP     : waiting for DHCP...", "IP     : %u.%u.%u.%u (%s)", "static",
   "FTP    : port %u, %s", "free access", "login required", "Username: ", "Password: ", "Clients: %d",
   "Error: NetUSBee not found", "Error: not under MiNT", "Error: STiK/STinG is loaded",
-  "  Activate  ", " Deactivate ", "[DHCP/Static]", "[%c] Keep network on in programs",
+  "  Activate  ", " Deactivate ", "[DHCP/Static]", "[%c] Keep network on in programs", "[%c] Long names: add ~1 if existing",
   "[3][XNETFTP:|no window available][ OK ]", " XNETFTP - Help / About / Licences ",
   "[1][XNETFTP:|cannot write XNETFTP.INF][ OK ]"
 };
@@ -232,6 +233,7 @@ static void build_rows(void)
   field_row(USER_ROW, T(S_USER));
   field_row(PASS_ROW, T(S_PASS));
   sprintf(rows[OPT_ROW], T(S_KEEP), cfg.keep ? 'X' : ' ');
+  sprintf(rows[NUM_ROW], T(S_NUMBER), cfg.ftp.number ? 'X' : ' ');
   sprintf(rows[BTN_ROW], "[%s] %s [?]", active ? T(S_BTN_OFF) : T(S_BTN_ON), T(S_BTN_MODE));
 }
 
@@ -574,7 +576,7 @@ static void handle_click(short mx, short my)
   if (mx < x || my < y || mx >= x + w || my >= y + h) return;
   col = (mx - x - char_w / 2) / char_w;
   row = (my - y - 2) / char_h;
-  if (row != BTN_ROW && (col < 0 || (row != OPT_ROW && row != USER_ROW && row != PASS_ROW) ||
+  if (row != BTN_ROW && (col < 0 || (row != OPT_ROW && row != NUM_ROW && row != USER_ROW && row != PASS_ROW) ||
                          col >= (int)strlen(rows[row]))) { end_edit(0); refresh(1); return; }
   /* act once, when the button is released */
   evnt_multi(MU_BUTTON, 1, 1, 0, 0, b, &d[0], &d[1], &d[2], &d[3], &d[4], &d[5]);
@@ -582,6 +584,10 @@ static void handle_click(short mx, short my)
   end_edit(0);
   if (row == OPT_ROW) {
     cfg.keep = !cfg.keep;
+    save();
+  } else if (row == NUM_ROW) {
+    cfg.ftp.number = !cfg.ftp.number;
+    ftpd_account(&cfg.ftp);
     save();
   } else if (col >= BTN1_C0 && col <= BTN1_C1) {
     settling = 0;

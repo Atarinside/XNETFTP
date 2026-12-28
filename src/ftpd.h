@@ -16,6 +16,8 @@ struct ftpd_config {
   char pass[24];
   int  floppies;          /* 1: show A: and B: (an empty drive makes  */
                           /*    TOS show its "insert disk" alert)     */
+  int  number;            /* 1: a long name whose cut form exists is  */
+                          /*    stored as NAME~1, ~2...; 0: replaced  */
 };
 
 struct ftpd_status {
@@ -29,8 +31,8 @@ struct ftpd_status {
 
 int  ftpd_start(const struct ftpd_config *cfg);  /* 0 = ok */
 void ftpd_stop(void);
-void ftpd_account(const struct ftpd_config *cfg);  /* new user / password,
-                                    for the logins to come */
+void ftpd_account(const struct ftpd_config *cfg);  /* new user, password
+                                    (for the logins to come) and "number" */
 void ftpd_poll(void);           /* call often: moves file data          */
 void ftpd_status(struct ftpd_status *st);
 

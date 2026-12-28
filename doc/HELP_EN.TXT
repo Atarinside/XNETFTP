@@ -18,6 +18,7 @@ BUTTONS
     Tab: other field   Backspace: erase   Esc: empty   Return: save
     Without a username, anyone can log in.
   [X] Keep network on in programs    see GOOD TO KNOW
+  [X] Long names: add ~1 if existing    see LONG NAMES
   If the network is on, it starts again at the next boot.
 
 FILEZILLA (on the PC)
@@ -28,14 +29,24 @@ FILEZILLA (on the PC)
   In the Site Manager, choose the encryption "Only use plain FTP
   (insecure)". Keep the passive mode (the default).
   The Atari appears as one folder per drive: /C, /D...
-  File names are limited to 8 + 3 characters.
   Spaces in a name become _ characters.
+
+LONG NAMES
+  The Atari keeps 8 + 3 characters: "Rick Dangerous 1.zip" and
+  "Rick Dangerous 2.zip" both become RICK_DAN.ZIP.
+  - Option off: the file that was there is replaced.
+  - [X] Long names: add ~1 if existing: nothing is replaced, the next
+    ones are RICK_D~1.ZIP, RICK_D~2.ZIP... Sending the same long name
+    again makes a new version too.
+  A name that fits in 8 + 3 is never numbered: FileZilla asks before it
+  replaces the file. Folders are not numbered.
 
 SETTINGS: C:\XNETFTP.INF
   A text file, created at the first start. Change it with a text
   editor, then reboot.
     ON=1           start the network with the Atari
     KEEP=0         1 = keep the network on in programs
+    NUMBER=0       1 = add ~1, ~2... to long names that exist
     DHCP=1         1 = automatic, 0 = static address
     IP= MASK= GATEWAY=   static address
     USER= PASS=    FTP account (empty = free access)

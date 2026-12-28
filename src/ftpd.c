@@ -38,6 +38,7 @@ struct session {
   char     rnfr[PATH_MAX_V];
   char     open_path[PATH_MAX_V]; /* file of the running transfer        */
   uint32_t rest;
+  uint32_t sent;            /* STOR of a long name: its key, or 0       */
   struct tcp_listener *pasv;
   tcp_conn *data;
   int      xfer;            /* X_... of the running (or waiting) transfer */
@@ -190,30 +191,183 @@ static void safe_name(char *p)
   *o = 0;
 }
 
+/* ---- long names.  GEMDOS keeps 8 + 3 characters, so two of them can end up
+ * as the same one.  What each long name became is remembered, for the
+ * client may go on using it. */
+struct sent { uint32_t key; char name[31]; char whole; };
+static struct sent sent[64];
+static int sent_next;
+
+/* the 8 + 3 form of a name */
+static void cut_name(const char *a, char *base, char *ext)
+{
+  char t[PATH_MAX_V], *dot;
+  int i;
+  strcpy(t, a);
+  safe_name(t);
+  dot = strchr(t, '.');
+  if (dot) *dot++ = 0;
+  for (i = 0; i < 8 && t[i]; i++) base[i] = (char)upcase(t[i]);
+  base[i] = 0;
+  for (i = 0; dot && i < 3 && dot[i]; i++) ext[i] = (char)upcase(dot[i]);
+  ext[i] = 0;
+}
+
+/* Is this name stored under another one?  Then "out" gets the 8 + 3 form. */
+static int is_long(const char *a, char *out)
+{
+  char b[9], x[4];
+  cut_name(a, b, x);
+  sprintf(out, "%s%s%s", b, x[0] ? "." : "", x);
+  while (*out && *out == upcase(*a)) { out++; a++; }
+  return *out || *a;
+}
+
+static uint32_t sent_key(const char *folder, const char *name)
+{
+  uint32_t h = 2166136261UL;
+  for (; *folder; folder++) h = (h ^ (uint8_t)upcase(*folder)) * 16777619UL;
+  h = (h ^ '/') * 16777619UL;
+  for (; *name; name++) h = (h ^ (uint8_t)upcase(*name)) * 16777619UL;
+  return h ? h : 1;
+}
+
+static struct sent *sent_find(uint32_t key)
+{
+  int i;
+  for (i = 0; i < 64; i++) if (key && sent[i].key == key) return &sent[i];
+  return NULL;
+}
+
+/* The highest x of the NAME~x in this folder, 0 if there is only NAME, -1 if
+ * there is none. */
+static int last_number(const char *folder, const char *b, const char *x)
+{
+  static struct fs_dir d;
+  static struct fs_entry e;
+  char n[PATH_MAX_V];
+  int max = -1;
+  if (to_native(folder, n) != 0 || fs_dir_open(&d, n)) return -1;
+  while (fs_dir_next(&d, &e)) {
+    char *dot = strrchr(e.name, '.'), *t, *q;
+    int k = 0, i;
+    if (dot) *dot++ = 0;
+    for (q = e.name; *q; q++) *q = (char)upcase(*q);
+    for (q = dot; q && *q; q++) *q = (char)upcase(*q);
+    if (strcmp(dot ? dot : "", x)) continue;
+    if (!strcmp(e.name, b)) { if (max < 0) max = 0; continue; }
+    t = strrchr(e.name, '~');
+    if (!t || !t[1]) continue;
+    for (q = t + 1; *q >= '0' && *q <= '9' && q < t + 5; q++) k = k * 10 + *q - '0';
+    if (*q) continue;
+    i = 7 - (int)(q - t - 1);              /* room for the letters */
+    if ((int)strlen(b) < i) i = (int)strlen(b);
+    if ((int)(t - e.name) == i && !strncmp(e.name, b, (size_t)i) && k > max) max = k;
+  }
+  fs_dir_close(&d);
+  return max;
+}
+
 /* v names something that should exist.  If it does not, try the name it got
  * when it was sent here, then the real name behind what GEMDOS shows.
- * Returns -1 if several files are shown with this name. */
+ * Returns -1 if it could be one of several files. */
 static int locate(char *v)
 {
-  char t[PATH_MAX_V], *a, *b;
-  int k;
-  if (exists(v) || !v[1] || v[2] != '/') return 0;
-  memcpy(t, v, 3);
-  t[3] = 0;
-  for (a = v + 3; ; a = b + 1) {
-    char *o = t + strlen(t);
-    b = strchr(a, '/');
-    k = b ? (int)(b - a) : (int)strlen(a);
-    memcpy(o, a, (size_t)k); o[k] = 0;
-    safe_name(o);
-    if (!b) break;
-    strcat(t, "/");
+  char t[PATH_MAX_V], last[PATH_MAX_V], shortn[13], *b;
+  struct sent *e;
+  int k, plain;
+  if (!v[1] || v[2] != '/') return 0;
+  b = strrchr(v, '/');
+  strcpy(last, b + 1);
+  /* the folder first */
+  if (b > v + 2) {
+    *b = 0;
+    k = exists(v) ? 0 : locate(v);
+    if (k || strlen(v) + strlen(last) + 2 > PATH_MAX_V) { strcat(v, "/"); return k; }
+    strcat(v, "/"); strcat(v, last);
+    b = strrchr(v, '/');
   }
+  plain = !is_long(last, shortn);
+  if (!plain) {
+    *b = 0;
+    e = sent_find(sent_key(v, last));
+    *b = '/';
+    if (e) {
+      if ((b - v) + 34 < PATH_MAX_V) strcpy(b + 1, e->name);
+      if (exists(v)) return 0;
+      strcpy(b + 1, last);
+    }
+    /* a name with a space may really be on the disk, "FATAL FU.PDF" */
+    if (strlen(last) <= 12 && exists(v)) return 0;
+    if (cfg.number) {
+      char bs[9], x[4];
+      cut_name(last, bs, x);
+      *b = 0; k = last_number(v, bs, x); *b = '/';
+      if (k > 0) return -1;                /* which one? */
+    }
+  }
+  if (exists(v)) return 0;
+  strcpy(t, v);
+  safe_name(strrchr(t, '/') + 1);
   if (exists(t)) { strcpy(v, t); return 0; }
   if (to_native(v, t) != 0) return 0;
   k = fs_real_name(t, (int)sizeof(t));
   if (k == 1) strcpy(strrchr(v, '/') + 1, strrchr(t, '\\') + 1);
   return k < 0 ? -1 : 0;
+}
+
+/* The name for a file being sent, from what new_name() made of it.
+ * Returns -1 if there is no number left. */
+static int file_name(struct session *s, char *v, const char *asked, int resume)
+{
+  char *b = strrchr(v, '/'), shortn[13], bs[9], x[4], num[8];
+  struct sent *e;
+  int k;
+  s->sent = 0;
+  if (!b || b < v + 2 || (b - v) + 34 > PATH_MAX_V || !is_long(asked, shortn)) return 0;
+  *b = 0;
+  s->sent = sent_key(v, asked);
+  e = sent_find(s->sent);
+  k = -1;
+  if (cfg.number) {
+    if (e && (resume || !e->whole)) {      /* the same one, again */
+      snprintf(shortn, sizeof(shortn), "%s", e->name);
+    } else if (!resume) {
+      cut_name(asked, bs, x);
+      k = last_number(v, bs, x);
+      if (k >= 999) { *b = '/'; return -1; }
+      if (k >= 0) {
+        k = sprintf(num, "~%d", k + 1);
+        bs[8 - k] = 0;
+        sprintf(shortn, "%s%s%s%s", bs, num, x[0] ? "." : "", x);
+      }
+    }
+    strcpy(b + 1, shortn);
+  }
+  *b = '/';
+  return 0;
+}
+
+/* the file was created: remember the name it got */
+static void file_named(struct session *s, const char *v)
+{
+  struct sent *e = sent_find(s->sent);
+  if (!s->sent) return;
+  if (!e) { e = &sent[sent_next]; sent_next = (sent_next + 1) % 64; }
+  e->key = s->sent;
+  e->whole = 0;
+  snprintf(e->name, sizeof(e->name), "%s", strrchr(v, '/') + 1);
+}
+
+/* it is complete */
+static void stored(struct session *s)
+{
+  struct sent *e = sent_find(s->sent);
+  files_in++;
+  if (e) {
+    e->whole = 1;
+    reply(s, "226 Stored as %s (%lu bytes).", e->name, (unsigned long)s->bytes);
+  } else reply(s, "226 Transfer complete (%lu bytes).", (unsigned long)s->bytes);
 }
 
 /* v names something new */
@@ -255,6 +409,8 @@ static void end_listing(struct session *s)
 }
 
 /* stop the transfer and drop the data connection */
+static void stored(struct session *s);
+
 static void xfer_reset(struct session *s)
 {
   end_listing(s);
@@ -269,8 +425,8 @@ static void xfer_reset(struct session *s)
 static void xfer_done(struct session *s, int ok)
 {
   if (s->xfer == X_RETR && ok) files_out++;
-  if (s->xfer == X_STOR && ok) files_in++;
-  if (ok) reply(s, "226 Transfer complete (%lu bytes).", (unsigned long)s->bytes);
+  if (s->xfer == X_STOR && ok) stored(s);
+  else if (ok) reply(s, "226 Transfer complete (%lu bytes).", (unsigned long)s->bytes);
   xfer_reset(s);
 }
 
@@ -457,7 +613,7 @@ static void data_closed(tcp_conn *c, int err)
     stor_flush(s);
     if (err) reply(s, "426 Connection closed; transfer aborted.");
     else if (s->werr) reply(s, "452 Write error (disk full?).");
-    else { files_in++; reply(s, "226 Transfer complete (%lu bytes).", (unsigned long)s->bytes); }
+    else stored(s);
     xfer_reset(s);
   } else if (s->xfer != X_NONE) {
     if (s->eof && !err) xfer_done(s, 1);
@@ -561,14 +717,17 @@ static void cmd_retr(struct session *s, const char *arg)
 
 static void cmd_stor(struct session *s, const char *arg, int append)
 {
-  char v[PATH_MAX_V], n[PATH_MAX_V], what[48];
+  char v[PATH_MAX_V], n[PATH_MAX_V], asked[PATH_MAX_V], what[48];
   const char *base;
-  if (path_resolve(s->cwd, arg, v) < 0 || (new_name(v), exists(v), to_native(v, n)) != 0 || n[3] == 0) {
+  if (path_resolve(s->cwd, arg, v) < 0) v[0] = 0;
+  base = strrchr(v, '/');
+  strcpy(asked, base ? base + 1 : "");
+  if (!v[0] || (new_name(v), file_name(s, v, asked, append || s->rest)) || (exists(v), to_native(v, n)) != 0 || n[3] == 0) {
     reply(s, "553 Bad file name."); s->rest = 0; return;
   }
   if (in_use(n)) { reply(s, "450 This file is being transferred."); s->rest = 0; return; }
   s->fh = fs_open_write(n, append, s->rest);
-  if (s->fh >= 0 && exists(v)) to_native(v, n);    /* the name it really got */
+  if (s->fh >= 0 && exists(v)) { to_native(v, n); file_named(s, v); }  /* the name it really got */
   strcpy(s->open_path, n);
   s->rest = 0;
   if (s->fh < 0) {
@@ -617,7 +776,7 @@ static void cmd_file_op(struct session *s, const char *cmd, const char *arg)
   struct fs_entry e;
   if (path_resolve(s->cwd, arg, v) < 0) { reply(s, "550 Bad path."); return; }
   if (!strcmp(cmd, "MKD") || !strcmp(cmd, "XMKD") || !strcmp(cmd, "RNTO")) new_name(v);
-  else if (locate(v)) { reply(s, "550 Several files are shown with this name: use the real one, such as FATAL FU.PDF."); return; }
+  else if (locate(v)) { reply(s, "550 This could be one of several files: refresh the list, use the name on the disk."); return; }
   if (to_native(v, n) != 0 || n[3] == 0) { reply(s, "550 Not allowed here."); return; }
   if (!strcmp(cmd, "DELE")) {
     int r;
@@ -873,6 +1032,7 @@ void ftpd_account(const struct ftpd_config *c)
 {
   strcpy(cfg.user, c->user);
   strcpy(cfg.pass, c->pass);
+  cfg.number = c->number;
 }
 
 void ftpd_poll(void)
