@@ -4,3 +4,4 @@ xnetftp_host
 test_loop
 test_nic
 test_sntp
+host/__pycache__/

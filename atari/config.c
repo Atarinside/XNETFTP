@@ -73,6 +73,7 @@ static void set(struct settings *s, const char *k, const char *v)
   else if (!strcmp(k, "FLOPPIES")) s->ftp.floppies = *v == '1';
   else if (!strcmp(k, "NTP"))      s->ntp.on = *v == '1';
   else if (!strcmp(k, "REBOOT"))   s->ftp.reboot = *v == '1';
+  else if (!strcmp(k, "VNC"))      s->vnc = *v == '1';
   else if (!strcmp(k, "NTPSERVER")) copy(s->ntp.server, v, sizeof(s->ntp.server));
   else if (!strcmp(k, "TZ")) {
     int neg = *p == '-';
@@ -154,7 +155,8 @@ int config_save(const struct settings *s, const char *path)
                s->ftp.user, s->ftp.pass);
   o += sprintf(o, "PORT=%u\r\n", (unsigned)s->ftp.port);
   o += sprintf(o, "# FLOPPIES=1: show A: and B: too\r\nFLOPPIES=%d\r\n", s->ftp.floppies);
-  o += sprintf(o, "# REBOOT=1: the FTP command SITE REBOOT restarts the Atari\r\nREBOOT=%d\r\n", s->ftp.reboot);
+  o += sprintf(o, "# REBOOT=1: SITE REBOOT (FTP) or Ctrl+Alt+Del (VNC) restarts the Atari\r\nREBOOT=%d\r\n", s->ftp.reboot);
+  o += sprintf(o, "# VNC=1: see and use the Atari from a VNC viewer, port 5900, no password\r\nVNC=%d\r\n", s->vnc);
   o += sprintf(o, "# NTP=1: set the clock from the network. TZ: local time - UTC in minutes\r\n"
                   "# DST: summer time rule, EU, US or NONE\r\nNTP=%d\r\nNTPSERVER=%s\r\nTZ=%d\r\nDST=%s\r\n",
                s->ntp.on, s->ntp.server, s->ntp.tz,

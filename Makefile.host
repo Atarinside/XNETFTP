@@ -1,6 +1,6 @@
 # PC test build of XNETFTP (Linux, TAP interface)
 CFLAGS = -O2 -g -Wall -Wextra -Wno-unused-parameter -std=gnu99 -DXNETFTP_DEBUG -fsanitize=address,undefined
-SRCS = src/net.c src/tcp.c src/dhcp.c src/ftpd.c host/fs_posix.c host/main_host.c
+SRCS = src/net.c src/tcp.c src/dhcp.c src/ftpd.c src/rfb.c host/fs_posix.c host/fb_fake.c host/main_host.c
 xnetftp_host: $(SRCS) src/*.h
 	gcc $(CFLAGS) $(SRCS) -o $@
 .PHONY: test clean

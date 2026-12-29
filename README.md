@@ -41,7 +41,7 @@ are not either.
 ## Settings
 `C:\XNETFTP.INF`, a text file created at the first start: `ON`, `KEEP`, `NUMBER`, `DHCP`, `IP`,
 `MASK`, `GATEWAY`, `NAME`, `USER`, `PASS`, `PORT`, `FLOPPIES`, `MAC`, `NTP`,
-`NTPSERVER`, `TZ`, `DST`, `REBOOT`. With an
+`NTPSERVER`, `TZ`, `DST`, `REBOOT`, `VNC`. With an
 empty `USER`, anyone on the network can log in; the username and the password can
 also be typed in the window. FTP sends the password in clear
 text: keep it inside your home network.
@@ -52,7 +52,24 @@ local time minus UTC in minutes (60 for Paris), `DST` the summer time rule
 (`EU`, `US` or `NONE`).
 
 With `REBOOT=1` (off by default) a logged in FTP client can restart the Atari
-with the command `SITE REBOOT`; it is refused while a transfer runs.
+with the command `SITE REBOOT`, and a VNC viewer with Ctrl+Alt+Del; it is
+refused while a transfer runs. The Atari restarts as after power on.
+
+## VNC
+With `VNC=1` (or *[X] VNC screen sharing* in the window) a VNC viewer on the
+PC (TightVNC, TigerVNC, RealVNC...) shows the Atari screen and moves its
+mouse and types on its keyboard: the IP of the window, port 5900, no
+password (keep it inside your home network). One viewer at a time; a new
+one replaces the previous one. Only the 16 x 16 squares that changed are sent
+(Hextile or Raw), from the screen memory: 1, 2, 4, 8 bit planes or Falcon
+true colour. On a Falcon 030 in 640 x 480 x 256 colours, a whole screen takes
+about 2 seconds, the pointer answers in less than 0.1 s, and the server
+takes about 6 % of the processor while a viewer is connected and nothing
+moves. The pointer is drawn by the Atari in screen memory, so the viewer
+shows it as part of the picture. Text copied on the PC is typed on the Atari with
+Shift+Insert or Ctrl+Alt+V in the viewer (up to 4096 characters). `src/rfb.c` is the protocol, tested on a PC
+with a fake screen (`host/test_vnc.py`); `atari/vnc_tos.c` reads the screen
+and moves the mouse; `atari/p2c.s` turns bit planes into pixels.
 
 ## What is inside
 - `src/` — portable code: Ethernet, ARP, IPv4, ICMP echo, UDP, DHCP client,

@@ -22,17 +22,20 @@
 #include "../src/net.h"
 #include "../src/tcp.h"
 #include "../src/ftpd.h"
+#include "../src/rfb.h"
+#include "vnc_tos.h"
 
 #define WIN_KIND  (NAME|CLOSER|MOVER)
 #define COLS 36
-#define ROWS 12
+#define ROWS 13
 #define USER_ROW 3
 #define PASS_ROW 4
 #define INFO_ROW 5
 #define OPT_ROW 8
 #define NUM_ROW 9
 #define NTP_ROW 10
-#define BTN_ROW 11
+#define VNC_ROW 11
+#define BTN_ROW 12
 
 #define TICK_IDLE   20       /* ms between two looks at the card        */
 #define SLICE_MS    40       /* longest time given to the network       */
@@ -52,7 +55,7 @@ enum {
   S_TITLE, S_NET, S_ON, S_OFF, S_PAUSED, S_IP_NONE, S_IP_WAIT, S_IP, S_STATIC, S_LOGIN,
   S_FREE, S_ACCOUNT, S_USER, S_PASS, S_CLIENTS, S_ERR_CARD, S_ERR_MINT, S_ERR_STIK,
   S_BTN_ON, S_BTN_OFF, S_BTN_MODE, S_KEEP, S_NUMBER, S_NOWIN, S_LIC_TITLE, S_SAVE,
-  S_NTP, S_NTP_WAIT, S_NTP_FAIL, S_COUNT
+  S_NTP, S_NTP_WAIT, S_NTP_FAIL, S_VNC, S_COUNT
 };
 static const char *const texts[S_COUNT] = {
   "  XNETFTP (network) ", "Network: %s", "ON", "OFF", "OFF while a program runs", "IP     : -",
@@ -62,7 +65,8 @@ static const char *const texts[S_COUNT] = {
   "  Activate  ", " Deactivate ", "[DHCP/Static]", "[%c] Keep network on in programs", "[%c] Long names: add ~1 if existing",
   "[3][XNETFTP:|no window available][ OK ]", " XNETFTP - Help / About / Licences ",
   "[1][XNETFTP:|cannot write XNETFTP.INF][ OK ]",
-  "[%c] Set the clock (NTP)%s", " - waiting", " - failed"
+  "[%c] Set the clock (NTP)%s", " - waiting", " - failed",
+  "[%c] VNC screen sharing%s"
 };
 #define T(id) (texts[id])
 
@@ -154,13 +158,14 @@ static long net_start(void)
   net_init(&nc);
   ftpd_start(&cfg.ftp);
   sntp_start(&cfg.ntp);
+  if (cfg.vnc) rfb_start(RFB_PORT);
   active = 1;
   return ERR_NONE;
 }
 
 static long net_stop(void)
 {
-  if (active) { sntp_stop(); ftpd_stop(); dhcp_stop(); nic_close(); }
+  if (active) { rfb_stop(); sntp_stop(); ftpd_stop(); dhcp_stop(); nic_close(); }
   active = 0;
   return 0;
 }
@@ -173,14 +178,16 @@ static long net_step(void)
   static uint32_t last_rx;
   uint32_t t0 = sys_ms(), now;
   uint32_t seen = net.rx_frames;
+  int vnc_busy;
   do {
     net_poll();
     net_timers();
     sntp_timers();
     ftpd_poll();
+    vnc_busy = rfb_poll();
     now = sys_ms();
     if (net.rx_frames != seen) { seen = net.rx_frames; last_rx = now; }
-  } while (now - t0 < SLICE_MS && now - last_rx < LINGER_MS && fs_now.sessions);
+  } while (now - t0 < SLICE_MS && now - last_rx < LINGER_MS && (fs_now.sessions || vnc_busy));
   ftpd_status(&fs_now);
   if (!fs_now.busy) { if (now - rate_ms > 2000) rate_ms = 0; }
   else if (!rate_ms) { rate_ms = now; rate_bytes = fs_now.total; rate = 0; }
@@ -188,7 +195,9 @@ static long net_step(void)
     rate = (fs_now.total - rate_bytes) / 1024 * 1000 / (now - rate_ms);
     rate_ms = now; rate_bytes = fs_now.total;
   }
-  if (ftpd_reboot_due()) {                     /* SITE REBOOT: cold reset */
+  /* SITE REBOOT, or Ctrl+Alt+Del in the VNC viewer (REBOOT=1, no transfer
+   * running): cold reset */
+  if (ftpd_reboot_due() || (rfb_reboot_due() && cfg.ftp.reboot && !fs_now.busy)) {
     net_stop();
     /* memvalid and memval2 wrong: TOS starts as after power on, without
      * trusting what is left in memory (a warm reset could leave AUTO
@@ -197,7 +206,7 @@ static long net_step(void)
     *(volatile uint32_t *)0x43a = 0;
     __asm__ volatile("move.w #0x2700,sr\n\tmove.l 4.w,a0\n\tjmp (a0)" ::: "a0");
   }
-  return fs_now.sessions && now - last_rx < BUSY_MS;
+  return vnc_busy || (fs_now.sessions && now - last_rx < BUSY_MS);   /* timer 0 while sending */
 }
 
 /* sntp.c found the time: GEMDOS clock, and the hardware clock too */
@@ -210,6 +219,13 @@ void sys_set_clock(const struct sntp_tm *tm)
   Tsetdate(d);
   Tsettime(t);
   Settime(((unsigned long)d << 16) | t);
+}
+
+static long vnc_restart(void)
+{
+  rfb_stop();
+  if (cfg.vnc) rfb_start(RFB_PORT);
+  return 0;
 }
 
 static long ntp_restart(void)
@@ -276,6 +292,15 @@ static void build_rows(void)
       else strcpy(when, T(ns.state == SNTP_FAILED ? S_NTP_FAIL : S_NTP_WAIT));
     }
     sprintf(rows[NTP_ROW], T(S_NTP), cfg.ntp.on ? 'X' : ' ', when);
+  }
+  {
+    struct rfb_status vs;
+    char who[24] = "";
+    rfb_status(&vs);
+    if (active && cfg.vnc && vs.client)
+      sprintf(who, " - %u.%u.%u.%u", (unsigned)(vs.ip >> 24), (unsigned)(vs.ip >> 16) & 255,
+              (unsigned)(vs.ip >> 8) & 255, (unsigned)vs.ip & 255);
+    sprintf(rows[VNC_ROW], T(S_VNC), cfg.vnc ? 'X' : ' ', who);
   }
   sprintf(rows[BTN_ROW], "[%s] %s [?]", active ? T(S_BTN_OFF) : T(S_BTN_ON), T(S_BTN_MODE));
 }
@@ -619,7 +644,7 @@ static void handle_click(short mx, short my)
   if (mx < x || my < y || mx >= x + w || my >= y + h) return;
   col = (mx - x - char_w / 2) / char_w;
   row = (my - y - 2) / char_h;
-  if (row != BTN_ROW && (col < 0 || (row != OPT_ROW && row != NUM_ROW && row != NTP_ROW && row != USER_ROW && row != PASS_ROW) ||
+  if (row != BTN_ROW && (col < 0 || (row != OPT_ROW && row != NUM_ROW && row != NTP_ROW && row != VNC_ROW && row != USER_ROW && row != PASS_ROW) ||
                          col >= (int)strlen(rows[row]))) { end_edit(0); refresh(1); return; }
   /* act once, when the button is released */
   evnt_multi(MU_BUTTON, 1, 1, 0, 0, b, &d[0], &d[1], &d[2], &d[3], &d[4], &d[5]);
@@ -627,6 +652,10 @@ static void handle_click(short mx, short my)
   end_edit(0);
   if (row == OPT_ROW) {
     cfg.keep = !cfg.keep;
+    save();
+  } else if (row == VNC_ROW) {
+    cfg.vnc = !cfg.vnc;
+    if (active) run_super(vnc_restart);
     save();
   } else if (row == NTP_ROW) {
     cfg.ntp.on = !cfg.ntp.on;
@@ -682,6 +711,8 @@ int main(void)
 
   inf_path[0] = (char)('A' + Dgetdrv());  /* the drive the AES loads us from */
   Supexec(read_system);
+  vnc_tos_init();
+  Supexec(vnc_tos_init_super);
   ap_id = appl_init();
   phys_h = graf_handle(&char_w, &char_h, &d1, &d2);
   menu_id = menu_register(ap_id, T(S_TITLE));

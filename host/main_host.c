@@ -26,6 +26,10 @@
 #include "../src/net.h"
 #include "../src/tcp.h"
 #include "../src/ftpd.h"
+#include "../src/rfb.h"
+
+void fb_fake_init(int planes, const char *event_file);
+void fb_fake_note(const char *what);
 
 static int tap = -1;
 static int loss;
@@ -84,7 +88,8 @@ int main(int argc, char **argv)
   struct ftpd_config fc;
   struct ifreq ifr;
   const char *ifname = "tap0";
-  int i;
+  int i, vnc = 0;
+  const char *events = NULL;
 
   memset(&nc, 0, sizeof(nc));
   memset(&fc, 0, sizeof(fc));
@@ -101,6 +106,8 @@ int main(int argc, char **argv)
     else if (!strcmp(argv[i], "-u") && i + 1 < argc) snprintf(fc.user, sizeof(fc.user), "%s", argv[++i]);
     else if (!strcmp(argv[i], "-p") && i + 1 < argc) snprintf(fc.pass, sizeof(fc.pass), "%s", argv[++i]);
     else if (!strcmp(argv[i], "-P") && i + 1 < argc) fc.port = (uint16_t)atoi(argv[++i]);
+    else if (!strcmp(argv[i], "-v") && i + 1 < argc) vnc = atoi(argv[++i]);   /* VNC, fake screen of n planes */
+    else if (!strcmp(argv[i], "-e") && i + 1 < argc) events = argv[++i];       /* VNC input log */
   }
 
   tap = open("/dev/net/tun", O_RDWR | O_NONBLOCK);
@@ -115,6 +122,7 @@ int main(int argc, char **argv)
   net_init(&nc);
   if (ftpd_start(&fc)) { fprintf(stderr, "ftpd_start failed\n"); return 1; }
   sys_log("listening on %s, port %u%s", ifname, fc.port, nc.dhcp ? " (DHCP)" : "");
+  if (vnc) { fb_fake_init(vnc, events); if (rfb_start(RFB_PORT)) { fprintf(stderr, "rfb_start failed\n"); return 1; } }
 
   while (!stop) {
     struct pollfd p = { tap, POLLIN, 0 };
@@ -128,7 +136,9 @@ int main(int argc, char **argv)
     }
     net_timers();
     ftpd_poll();
+    if (vnc) { rfb_poll(); if (rfb_reboot_due()) fb_fake_note("reboot"); }
   }
+  if (vnc) rfb_stop();
   ftpd_stop();
   sys_log("rx %lu tx %lu frames", (unsigned long)net.rx_frames, (unsigned long)net.tx_frames);
   return 0;
