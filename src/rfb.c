@@ -36,6 +36,12 @@
 #define KEY_MS     20                     /* between two pasted keys     */
 #define LINE_MS    200                    /* after a pasted line         */
 #define HELD_MS    1000                   /* shortcut release never seen */
+#define MOD_MS     100                    /* modifier kept after its key is read */
+#define PQ         16                     /* pointer events waiting      */
+#define BTN_GAP    45                     /* between two button changes  */
+#define DCLICK_ATARI 220                  /* slower: the Atari sees two clicks */
+#define DCLICK_PC  500                    /* ... but the PC meant a double click */
+#define DCLICK_NEAR 4
 
 enum { R_NONE, R_VERSION, R_SECURITY, R_INIT, R_NORMAL };
 
@@ -57,6 +63,14 @@ static struct {
   uint32_t clip_held;                     /* shortcut key still down     */
   uint32_t clip_next, held_until;
   uint32_t reboot_at;                     /* Ctrl+Alt+Del from the viewer */
+  uint32_t mod_up[4], key_at;             /* modifier releases kept back */
+  unsigned mod_up_n;
+  /* pointer: button changes spaced so that the AES sees each one */
+  struct { int16_t x, y; uint8_t m; } pq[PQ];
+  unsigned pq_n;
+  int      p_applied, p_last, p_changed, p_twice;
+  uint32_t p_change_at, p_press_at;
+  int      p_press_x, p_press_y;
   unsigned encs;                          /* SetEncodings entries to come */
   /* the screen and the copy of what was sent */
   struct rfb_fb fb;
@@ -700,7 +714,16 @@ static void key_event(uint32_t ks, int down)
   case 0xffe7: case 0xffe8: case 0xffe9: case 0xffea: bit = 4; break;   /* Alt */
   }
   if (bit) {
+    unsigned i;
     if (down) R.mods |= bit; else R.mods &= ~bit;
+    for (i = 0; i < R.mod_up_n; i++)      /* pressed again: not released */
+      if (R.mod_up[i] == ks) R.mod_up[i] = R.mod_up[--R.mod_up_n];
+    /* a quick Ctrl+N: the program may look at Control when it reads the
+     * key, so Control is let go only once the key has been read */
+    if (!down && R.mod_up_n < 4 && (!sys_key_room() || sys_ms() - R.key_at < MOD_MS)) {
+      R.mod_up[R.mod_up_n++] = ks;
+      return;
+    }
     sys_key(ks, down);
     return;
   }
@@ -722,7 +745,14 @@ static void key_event(uint32_t ks, int down)
     return;
   }
   if (R.clip_on) { if (down) R.clip_on = 0; return; }
+  if (down) R.key_at = sys_ms();
   sys_key(ks, down);
+}
+
+static void mod_step(uint32_t now)
+{
+  if (R.mod_up_n && sys_key_room() && now - R.key_at >= MOD_MS)
+    while (R.mod_up_n) sys_key(R.mod_up[--R.mod_up_n], 0);
 }
 
 static void paste_step(uint32_t now)
@@ -730,7 +760,7 @@ static void paste_step(uint32_t now)
   uint8_t ch;
   uint32_t ks;
   if (R.clip_held && (int32_t)(now - R.held_until) >= 0) R.clip_held = 0;
-  if (!R.clip_on || R.clip_held || R.mods || (int32_t)(now - R.clip_next) < 0 || !sys_key_room()) return;
+  if (!R.clip_on || R.clip_held || R.mods || R.mod_up_n || (int32_t)(now - R.clip_next) < 0 || !sys_key_room()) return;
   while (R.clip_i < R.clip_n && (R.clip[R.clip_i] == 13 || !R.clip[R.clip_i])) R.clip_i++;
   if (R.clip_i >= R.clip_n) { R.clip_on = 0; return; }
   ch = R.clip[R.clip_i++];
@@ -738,6 +768,53 @@ static void paste_step(uint32_t now)
   sys_key(ks, 1);
   sys_key(ks, 0);
   R.clip_next = now + (ch == 10 ? LINE_MS : KEY_MS);
+}
+
+static void pq_push(int x, int y, int m)
+{
+  if (R.pq_n == PQ) {                     /* full: a move replaces a move */
+    int before = R.pq_n > 1 ? R.pq[R.pq_n - 2].m : R.p_applied;
+    if (R.pq[R.pq_n - 1].m == m && before == m) R.pq_n--;
+    else { sys_pointer(R.pq[0].x, R.pq[0].y, R.pq[0].m); R.p_applied = R.pq[0].m;
+           memmove(R.pq, R.pq + 1, --R.pq_n * sizeof R.pq[0]); }
+  }
+  R.pq[R.pq_n].x = (int16_t)x; R.pq[R.pq_n].y = (int16_t)y; R.pq[R.pq_n].m = (uint8_t)m;
+  R.pq_n++;
+}
+
+static void pointer_step(uint32_t now)
+{
+  while (R.pq_n) {
+    int m = R.pq[0].m, change = (m ^ R.p_applied) & 7;
+    if (change && R.p_changed && now - R.p_change_at < BTN_GAP) break;
+    sys_pointer(R.pq[0].x, R.pq[0].y, m);
+    if (change) { R.p_change_at = now; R.p_changed = 1; }
+    R.p_applied = m;
+    memmove(R.pq, R.pq + 1, --R.pq_n * sizeof R.pq[0]);
+  }
+}
+
+/* Viewer pointer.  The Atari takes a double click only when the two
+ * presses come within about 0.2 s; a PC allows 0.5 s.  A second left press
+ * on the same spot that comes later than that is given a quick click just
+ * before it: the Atari then sees the double click the user meant. */
+static void pointer_event(int x, int y, int m)
+{
+  uint32_t now = sys_ms();
+  if ((m & 1) && !(R.p_last & 1)) {
+    uint32_t since = now - R.p_press_at;
+    int dx = x - R.p_press_x, dy = y - R.p_press_y;
+    if (R.p_press_at && !R.p_twice && since > DCLICK_ATARI && since <= DCLICK_PC &&
+        dx >= -DCLICK_NEAR && dx <= DCLICK_NEAR && dy >= -DCLICK_NEAR && dy <= DCLICK_NEAR) {
+      pq_push(x, y, m);
+      pq_push(x, y, m & ~1);
+      R.p_twice = 1;
+    } else R.p_twice = 0;
+    R.p_press_at = now | 1; R.p_press_x = x; R.p_press_y = y;
+  }
+  R.p_last = m;
+  pq_push(x, y, m);
+  pointer_step(now);
 }
 
 static void message(void)
@@ -760,7 +837,7 @@ static void message(void)
   case 5:
     R.px0 = R.px1; R.py0 = R.py1;
     R.px1 = get16(p + 2); R.py1 = get16(p + 4);
-    sys_pointer(R.px1, R.py1, p[1]);
+    pointer_event(R.px1, R.py1, p[1]);
     R.active_until = sys_ms() + ACTIVE_FOR;
     R.hint_at = (sys_ms() + HINT_MS) | 1;
     break;
@@ -856,6 +933,8 @@ static void reset(void)
   R.state = R_NONE;
   R.inlen = 0; R.skip = 0; R.encs = 0; R.cut = 0;
   R.mods = 0; R.clip_on = 0; R.clip_held = 0;
+  R.mod_up_n = 0;
+  R.pq_n = 0; R.p_applied = R.p_last = R.p_changed = R.p_twice = 0; R.p_press_at = 0;
   R.want = R.full = R.sending = R.in_rect = R.pf_pending = R.ready = 0;
   R.outlen = R.outpos = 0;
   R.ncolors = -1;
@@ -905,7 +984,9 @@ int rfb_poll(void)
   int busy;
   if (!R.c || R.state != R_NORMAL) return 0;
   busy = (int32_t)(R.active_until - now) > 0;
+  mod_step(now);
   paste_step(now);
+  pointer_step(now);
   if (R.sending) { continue_update(); tcp_flush(R.c); if (R.sending) return 1; }
   if ((int32_t)(now - R.next_step) >= 0) {
     if (R.scan_ty == 0) {                 /* a new pass                 */

@@ -67,7 +67,9 @@ about 2 seconds, the pointer answers in less than 0.1 s, and the server
 takes about 6 % of the processor while a viewer is connected and nothing
 moves. The pointer is drawn by the Atari in screen memory, so the viewer
 shows it as part of the picture. Text copied on the PC is typed on the Atari with
-Shift+Insert or Ctrl+Alt+V in the viewer (up to 4096 characters). `src/rfb.c` is the protocol, tested on a PC
+Shift+Insert or Ctrl+Alt+V in the viewer (up to 4096 characters). A double click
+made at PC speed (up to 0.5 s) is passed on as a double click: the Atari
+itself wants the two clicks within about 0.2 s. `src/rfb.c` is the protocol, tested on a PC
 with a fake screen (`host/test_vnc.py`); `atari/vnc_tos.c` reads the screen
 and moves the mouse; `atari/p2c.s` turns bit planes into pixels.
 

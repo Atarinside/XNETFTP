@@ -262,10 +262,31 @@ def main():
         dead = True
     check(dead, "the first viewer was disconnected")
     w.close()
+    # double clicks: a slow one from the PC is completed for the Atari
+    if EVENTS:
+        def clicks(pairs):
+            mark0 = len(open(EVENTS).read().split("\n")) - 1
+            d = Viewer(); d.want(0); d.update()
+            for (x, y, wait) in pairs:
+                d.s.sendall(struct.pack(">BBHH", 5, 1, x, y) + struct.pack(">BBHH", 5, 0, x, y))
+                time.sleep(wait)
+            time.sleep(0.6); d.close(); time.sleep(0.3)
+            ms = []
+            for l in open(EVENTS).read().split("\n")[mark0:]:
+                if l.startswith("pointer"):
+                    m = int(l.split()[3]) & 1
+                    if not ms or ms[-1] != m: ms.append(m)
+            return ms.count(1)
+        check(clicks([(200, 50, 0.32), (200, 50, 0)]) == 3, "slow double click (0.32 s) completed: 3 presses")
+        check(clicks([(200, 50, 0.05), (200, 50, 0)]) == 2, "quick double click left as it is: 2 presses")
+        check(clicks([(200, 50, 0.8), (200, 50, 0)]) == 2, "two clicks 0.8 s apart left as they are")
+        check(clicks([(200, 50, 0.32), (220, 50, 0)]) == 2, "two clicks 20 pixels apart left as they are")
+        check(clicks([(200, 50, 0.32), (200, 50, 0.32), (200, 50, 0)]) == 4, "three slow clicks: only one is completed")
+
     # paste: text copied on the PC, typed on Shift+Insert, then Ctrl+Alt+V
     def key(ks, down):
         return struct.pack(">BBHI", 4, down, 0, ks)
-    mark = len(open(EVENTS).read().split("\n")) if EVENTS else 0
+    mark = len(open(EVENTS).read().split("\n")) - 1 if EVENTS else 0
     p = Viewer()
     p.want(0); p.update()
     text = "Ab\r\nc\t\xe9".encode("latin-1")
@@ -301,6 +322,15 @@ def main():
         allev = open(EVENTS).read().split("\n")[mark:]
         check(allev.count("reboot") == 1, "Ctrl+Alt+Del asks once for a restart")
         check("ffff" not in typed, "Delete is not typed with Ctrl+Alt")
+    # a quick Ctrl+N: Control is let go after the N, never before
+    if EVENTS:
+        m1 = len(open(EVENTS).read().split("\n")) - 1
+        q = Viewer(); q.want(0); q.update()
+        q.s.sendall(key(0xffe3, 1) + key(0x6e, 1) + key(0x6e, 0) + key(0xffe3, 0))
+        time.sleep(0.6); q.close(); time.sleep(0.3)
+        ev = [l for l in open(EVENTS).read().split("\n")[m1:] if l.startswith("key")]
+        check("key ffe3 0" in ev and "key 6e 1" in ev and ev.index("key ffe3 0") > ev.index("key 6e 1"),
+              "quick Ctrl+N: Control released after the key")
     if EVENTS:
         time.sleep(0.3)
         ev = open(EVENTS).read().split("\n")

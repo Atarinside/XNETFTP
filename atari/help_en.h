@@ -92,6 +92,9 @@ static const char *const help_en[] = {
   "  Paste: text copied on the PC is typed on the Atari with Shift+Insert",
   "  or Ctrl+Alt+V in the viewer (up to 4096 characters, one key at a",
   "  time). Any other key stops it.",
+  "  Double click: the Atari wants the two clicks within about 0.2 s, a",
+  "  PC allows 0.5 s. A slower double click on the same spot is passed",
+  "  on as a double click.",
   "",
   "REMOTE RESTART",
   "  With REBOOT=1, a logged in FTP client can restart the Atari: in",
@@ -119,4 +122,4 @@ static const char *const help_en[] = {
   "",
   "",
 };
-#define HELP_EN_LINES 115
+#define HELP_EN_LINES 118
