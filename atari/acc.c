@@ -188,8 +188,13 @@ static long net_step(void)
     rate = (fs_now.total - rate_bytes) / 1024 * 1000 / (now - rate_ms);
     rate_ms = now; rate_bytes = fs_now.total;
   }
-  if (ftpd_reboot_due()) {                     /* SITE REBOOT: warm reset */
+  if (ftpd_reboot_due()) {                     /* SITE REBOOT: cold reset */
     net_stop();
+    /* memvalid and memval2 wrong: TOS starts as after power on, without
+     * trusting what is left in memory (a warm reset could leave AUTO
+     * programs in a bad state) */
+    *(volatile uint32_t *)0x420 = 0;
+    *(volatile uint32_t *)0x43a = 0;
     __asm__ volatile("move.w #0x2700,sr\n\tmove.l 4.w,a0\n\tjmp (a0)" ::: "a0");
   }
   return fs_now.sessions && now - last_rx < BUSY_MS;
